@@ -204,3 +204,51 @@ describe('logged-out access', () => {
     for (const p of ['/api/items', '/api/orders/1', '/graphql', '/data/manifests']) expect(BUILD_ASSET.test(p), p).toBe(false);
   });
 });
+
+describe('SafeClient.send', () => {
+  const stub = (status: number, body = 'ok') => {
+    const calls: { method: string; url: string; options: any }[] = [];
+    const verb = (method: string) => async (url: string, options: any) =>
+      (calls.push({ method, url, options }), { status: () => status, headers: () => ({}), text: async () => body });
+    const request = { get: verb('GET'), post: verb('POST'), put: verb('PUT'), patch: verb('PATCH') };
+    return { request: request as any, calls };
+  };
+
+  it('refuses a non-GET to a foreign origin (returns null, no request made)', async () => {
+    const f = stub(200);
+    const c = new SafeClient(f.request, OWN, [], 1000);
+    expect(await c.send('POST', 'https://evil.example.org/x', {})).toBeNull();
+    expect(f.calls).toEqual([]);
+  });
+
+  it('sends a non-GET to an own-origin URL and returns the body', async () => {
+    const f = stub(200, '{"ok":true}');
+    const c = new SafeClient(f.request, OWN, [], 1000);
+    for (const method of ['POST', 'PUT', 'PATCH'] as const) {
+      const out = await c.send(method, 'https://app.example.com/api', { a: 1 }, { 'x-test': '1' });
+      expect(out?.body).toBe('{"ok":true}');
+    }
+    expect(f.calls.map((call) => call.method)).toEqual(['POST', 'PUT', 'PATCH']);
+    expect(f.calls[0].options).toEqual({ maxRedirects: 0, timeout: 15_000, failOnStatusCode: false, data: { a: 1 }, headers: { 'x-test': '1' } });
+    expect(c.requests).toBe(3);
+  });
+
+  it('throws ScanBlocked when the answer looks like a firewall', async () => {
+    const f = stub(429);
+    const owner = new SafeClient(f.request, OWN, [], 1000);
+    const c = new SafeClient(f.request, OWN, [], 1000, owner);
+    await expect(c.send('POST', 'https://app.example.com/a', {})).rejects.toBeInstanceOf(ScanBlocked);
+    // the block is shared: no later request of either method leaves
+    await expect(owner.send('PUT', 'https://app.example.com/b', {})).rejects.toBeInstanceOf(ScanBlocked);
+    await expect(owner.get('https://app.example.com/c')).rejects.toBeInstanceOf(ScanBlocked);
+    expect(f.calls).toHaveLength(1);
+    expect(owner.requests).toBe(1);
+  });
+
+  it('refuses a blocked endpoint', async () => {
+    const f = stub(200);
+    const c = new SafeClient(f.request, OWN, ['/admin'], 1000);
+    expect(await c.send('POST', 'https://app.example.com/admin', {})).toBeNull();
+    expect(f.calls).toEqual([]);
+  });
+});

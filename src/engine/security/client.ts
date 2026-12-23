@@ -44,8 +44,9 @@ export const looksBlocked = (status: number, headers: Record<string, string>, bo
 
 /**
  * Every HTTP request of the active checks goes through here. It refuses other
- * domains and blocked endpoints, sends GET only, spaces requests out, and stops
- * the scan on the first sign of a firewall.
+ * domains and blocked endpoints, spaces requests out, and stops the scan on the
+ * first sign of a firewall. Checks use `get`; `send` is the one non-GET path, and
+ * the caller decides whether a check may use it.
  */
 export class SafeClient {
   blockedBy: string | null = null;
@@ -78,13 +79,26 @@ export class SafeClient {
   }
 
   /** GET without following redirects (a redirect target is read, never visited). */
-  async get(url: string, headers?: Record<string, string>): Promise<{ res: APIResponse; body: string } | null> {
+  get(url: string, headers?: Record<string, string>) {
+    return this.exchange(url, (options) => this.request.get(url, { ...options, headers }));
+  }
+
+  /** Non-GET with the same guards as `get`. An object body is sent as JSON. */
+  send(method: 'POST' | 'PUT' | 'PATCH', url: string, body?: unknown, headers?: Record<string, string>) {
+    const verb = method.toLowerCase() as 'post' | 'put' | 'patch';
+    return this.exchange(url, (options) => this.request[verb](url, { ...options, data: body, headers }));
+  }
+
+  private async exchange(
+    url: string,
+    call: (options: { maxRedirects: number; timeout: number; failOnStatusCode: boolean }) => Promise<APIResponse>,
+  ): Promise<{ res: APIResponse; body: string } | null> {
     const owner = this.shared ?? this;
     if (owner.blockedBy) throw new ScanBlocked(owner.blockedBy);
     if (!this.allowed(url)) return null;
     await this.throttle();
     owner.requests++;
-    const res = await this.request.get(url, { maxRedirects: 0, timeout: 15_000, failOnStatusCode: false, headers }).catch(() => null);
+    const res = await call({ maxRedirects: 0, timeout: 15_000, failOnStatusCode: false }).catch(() => null);
     if (!res) return null;
     const body = await res.text().catch(() => '');
     if (looksBlocked(res.status(), res.headers(), body)) {
