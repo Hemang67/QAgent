@@ -4,7 +4,8 @@ import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { isFullScan, looksBlocked, rateFor, SafeClient, ScanBlocked } from '../src/engine/security/client';
 import { checkSecrets, mask } from '../src/engine/security/project';
-import { BUILD_ASSET } from '../src/engine/security/passive';
+import { BUILD_ASSET, checkJsSecrets, checkJwt, gradeCsp, parseJwt } from '../src/engine/security/passive';
+import { checkCors, checkSsti } from '../src/engine/security/active';
 import { buildPlan, inspectProject } from '../src/planner/plan';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qagent-sec-'));
@@ -79,6 +80,120 @@ describe('planning the scan', () => {
     expect(() => buildPlan(live, { envs: ['live'], types: ['security'], logins: {} })).toThrow(/LIVE SECURITY/);
     expect(() => buildPlan(live, { envs: ['live'], types: ['security'], logins: {}, confirmLiveSecurity: 'LIVE' })).toThrow(/LIVE SECURITY/);
     expect(buildPlan(live, { envs: ['live'], types: ['security'], logins: {}, confirmLiveSecurity: 'LIVE SECURITY' }).jobs).toHaveLength(1);
+  });
+});
+
+describe('secrets in served JS bundles', () => {
+  const surveyWith = (scripts: string[]) => ({ pages: [{ scripts } as any], apis: new Map() }) as any;
+
+  it('finds a leaked cloud key in a bundle, masks it, and never follows other domains', async () => {
+    const key = `AKIA${'A'.repeat(16)}`;
+    const f = fake(200, { 'content-type': 'application/javascript' }, `var x="${key}";`);
+    const client = new SafeClient(f.request, OWN, [], 1000);
+    const found = await checkJsSecrets(surveyWith(['https://app.example.com/app.js', 'https://cdn.other.org/evil.js']), client);
+    expect(found).toHaveLength(1);
+    expect(found[0].evidence).toContain('AKIA');
+    expect(found[0].evidence).not.toContain(key); // masked, not the full value
+    // The off-domain script was refused by SafeClient
+    expect(f.calls).toEqual(['https://app.example.com/app.js']);
+  });
+
+  it('ignores a bundle with no token-shaped secret', async () => {
+    const f = fake(200, {}, 'const greeting = "hello world";');
+    const client = new SafeClient(f.request, OWN, [], 1000);
+    expect(await checkJsSecrets(surveyWith(['https://app.example.com/app.js']), client)).toEqual([]);
+  });
+});
+
+describe('CORS misconfiguration', () => {
+  it('flags a server that reflects any Origin with credentials', async () => {
+    const request = {
+      get: async (_url: string, opts: any) => ({
+        status: () => 200,
+        headers: () => ({ 'access-control-allow-origin': opts?.headers?.origin, 'access-control-allow-credentials': 'true' }),
+        text: async () => 'ok',
+      }),
+    };
+    const client = new SafeClient(request as any, OWN, [], 1000);
+    const s = { pages: [], apis: new Map([['https://app.example.com/api/me', {}]]) } as any;
+    const found = await checkCors(client, s, 'https://app.example.com');
+    expect(found).toHaveLength(1);
+    expect(found[0].severity).toBe('High');
+  });
+
+  it('does not flag a server that echoes only its own fixed origin', async () => {
+    const request = {
+      get: async () => ({ status: () => 200, headers: () => ({ 'access-control-allow-origin': 'https://app.example.com' }), text: async () => 'ok' }),
+    };
+    const client = new SafeClient(request as any, OWN, [], 1000);
+    const s = { pages: [], apis: new Map([['https://app.example.com/api/me', {}]]) } as any;
+    expect(await checkCors(client, s, 'https://app.example.com')).toEqual([]);
+  });
+});
+
+describe('template injection signals', () => {
+  const evaluate = (v: string) => v.replace(/\{\{7\*7\}\}|\$\{7\*7\}|<%=7\*7%>|#\{7\*7\}/g, '49');
+
+  it('flags a parameter the server evaluates as a template', async () => {
+    const request = {
+      get: async (url: string) => ({ status: () => 200, headers: () => ({}), text: async () => evaluate(new URL(url).searchParams.get('q') ?? '') }),
+    };
+    const client = new SafeClient(request as any, OWN, [], 1000);
+    const s = { pages: [{ queryLinks: ['https://app.example.com/search?q=hello'] } as any], apis: new Map() } as any;
+    const found = await checkSsti(client, s);
+    expect(found).toHaveLength(1);
+    expect(found[0].evidence).toMatch(/49/);
+  });
+
+  it('does not flag a parameter that only reflects the raw text', async () => {
+    const request = {
+      get: async (url: string) => ({ status: () => 200, headers: () => ({}), text: async () => `you said: ${new URL(url).searchParams.get('q') ?? ''}` }),
+    };
+    const client = new SafeClient(request as any, OWN, [], 1000);
+    const s = { pages: [{ queryLinks: ['https://app.example.com/search?q=hello'] } as any], apis: new Map() } as any;
+    expect(await checkSsti(client, s)).toEqual([]);
+  });
+});
+
+describe('CSP quality grading', () => {
+  it('flags weak sources but passes a strict policy', () => {
+    expect(gradeCsp("default-src 'self'; script-src 'self'")).toEqual([]);
+    expect(gradeCsp("script-src 'self' 'unsafe-inline'")).toContain("script-src allows 'unsafe-inline'");
+    expect(gradeCsp("script-src 'self' 'unsafe-eval'")).toContain("script-src allows 'unsafe-eval'");
+    expect(gradeCsp('script-src *')).toContain('script-src allows any host');
+    expect(gradeCsp("default-src 'self'; script-src https:")).toContain('script-src allows any host');
+    // No script-src and no default-src means scripts are unrestricted
+    expect(gradeCsp("img-src 'self'")).toContain('no script-src or default-src directive');
+  });
+});
+
+describe('JWT weaknesses', () => {
+  const makeJwt = (header: object, payload: object) => {
+    const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    return `${enc(header)}.${enc(payload)}.signature`;
+  };
+
+  it('decodes a well-formed token and ignores non-tokens', () => {
+    expect(parseJwt('not.a.jwt')).toBeNull();
+    expect(parseJwt('abc')).toBeNull();
+    const t = makeJwt({ alg: 'HS256', typ: 'JWT' }, { sub: '1', exp: 9999999999 });
+    expect(parseJwt(t)?.header.alg).toBe('HS256');
+  });
+
+  it('flags alg:none and missing expiry, and masks nothing it should not', () => {
+    const none = makeJwt({ alg: 'none' }, { sub: 'admin' });
+    const noExp = makeJwt({ alg: 'HS256' }, { sub: '1' });
+    const good = makeJwt({ alg: 'HS256' }, { sub: '1', exp: 9999999999 });
+    const f = checkJwt([
+      { where: 'localStorage "jwt"', value: none },
+      { where: 'cookie "session"', value: noExp },
+      { where: 'localStorage "ok"', value: good },
+    ]);
+    const checks = f.map((x) => x.evidence);
+    expect(checks.some((e) => /alg.*none/i.test(e))).toBe(true);
+    expect(checks.some((e) => /never expires|no .*exp/i.test(e))).toBe(true);
+    // The good token produces no finding
+    expect(f.every((x) => !x.url.includes('"ok"'))).toBe(true);
   });
 });
 

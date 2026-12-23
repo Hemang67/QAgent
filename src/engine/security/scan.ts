@@ -2,9 +2,9 @@ import type { Browser, BrowserContext } from 'playwright-core';
 import type { LoginPlan, RunJob, RunPlan } from '../../shared/types';
 import type { MonitorOptions } from '../monitor';
 import type { PageRecord } from '../records';
-import { checkExposed, checkLoggedOut, checkRateLimit, checkRedirects, checkReflectedXss, checkRoles, checkSql, checkStoredXss } from './active';
+import { checkCors, checkExposed, checkLoggedOut, checkRateLimit, checkRedirects, checkReflectedXss, checkRoles, checkSql, checkSsti, checkStoredXss } from './active';
 import { isFullScan, rateFor, SafeClient, ScanBlocked, type Finding } from './client';
-import { checkCookies, checkHeaders, checkLeaks, checkStorageTokens, checkTls, survey } from './passive';
+import { checkCookies, checkHeaders, checkJsSecrets, checkJwt, checkLeaks, checkStorageTokens, checkTls, survey } from './passive';
 import { checkLibraries, checkSecrets, NotChecked } from './project';
 
 const MAX_PAGES = 40;
@@ -90,7 +90,13 @@ export const runSecurityScan = async (i: ScanInput): Promise<Finding[]> => {
     await check('Cookies', () => checkCookies(i.context, job.baseUrl));
     await check('HTTPS / TLS', () => checkTls(s, job.baseUrl));
     await check('Information leaks', () => checkLeaks(s, client));
+    await check('Secrets in served code', () => checkJsSecrets(s, client));
     await check('Tokens in browser storage', async () => checkStorageTokens(s));
+    await check('JWT weaknesses', async () => {
+      const tokens = s.pages.flatMap((p) => p.storageTokens.map((t) => ({ where: `${p.url}: localStorage "${t.name}"`, value: t.value })));
+      for (const c of await i.context.cookies()) tokens.push({ where: `cookie "${c.name}"`, value: c.value });
+      return checkJwt(tokens);
+    });
 
     // Active, GET only and spaced out; these stop at the first sign of a firewall
     await check('Exposed files and URLs', () => checkExposed(client, job.baseUrl, job.env));
@@ -102,9 +108,11 @@ export const runSecurityScan = async (i: ScanInput): Promise<Finding[]> => {
       if (!i.lowContext) throw new NotChecked('Needs a second, low-permission login');
       return checkRoles(i.lowContext, s, job.pages.filter((p) => p.url && /[:?]/.test(p.route + (new URL(p.url).search ? '?' : ''))).map((p) => p.route), mo, r, loginPlan.loginPath);
     });
+    await check('CORS', () => checkCors(client, s, job.baseUrl));
     await check('Open redirect', () => checkRedirects(client, s, job.baseUrl, loginPlan.loginPath));
     await check('Reflected XSS', () => checkReflectedXss(client, i.context, s, mo, r));
     await check('SQL injection signals', () => checkSql(client, s));
+    await check('Template injection signals', () => checkSsti(client, s));
 
     // These can save data or lock accounts: Local and Dev only
     if (full) {

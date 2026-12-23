@@ -109,21 +109,25 @@ The security scan runs on every environment, Live included; on Test and Live onl
 | --- | --- | --- | --- | --- | --- | --- |
 | Vulnerable libraries | Known CVEs in dependencies, via the ecosystem's tool: `npm audit`, `pip-audit`, `dotnet list package --vulnerable`, `composer audit` | Yes | Yes | Yes | Yes | Reads the project only |
 | Secrets in code | API keys, passwords and tokens in the repo or `.env` files | Yes | Yes | Yes | Yes | Reads the project only; values masked in the report |
-| Security headers | Missing CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy | Yes | Yes | Yes | Yes | Passive |
+| Security headers | Missing CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and a CSP that is present but weak (`unsafe-inline`, `unsafe-eval`, any-host) | Yes | Yes | Yes | Yes | Passive |
 | Cookies | Session cookies without `Secure`, `HttpOnly` or `SameSite` | Yes | Yes | Yes | Yes | Passive |
 | HTTPS / TLS | http pages, mixed content, weak or expiring certificates | Yes | Yes | Yes | Yes | Passive |
-| Information leaks | Stack traces shown to users, version banners, public source maps | Yes | Yes | Yes | Yes | Passive |
-| Exposed files and URLs | Reachable `/.env`, `/.git/`, backups, debug and admin pages, Swagger on Live | Yes | Yes | Yes | Yes | GET only, fixed list |
+| Information leaks | Stack traces shown to users, version banners, public source maps, NTLM/Negotiate disclosure | Yes | Yes | Yes | Yes | Passive |
+| Secrets in served code | Cloud keys, tokens and private keys left in the public JavaScript bundles | Yes | Yes | Yes | Yes | GET only; values masked in the report |
+| Exposed files and URLs | Reachable `/.env`, `/.git/`, backups, debug and admin pages (ASP.NET `trace.axd`, Symfony profiler, Laravel Telescope/Horizon/Ignition, Spring actuator, H2 console), Swagger on Live | Yes | Yes | Yes | Yes | GET only, fixed list with real-content guards |
 | Tokens in browser storage | Login tokens in localStorage | Yes | Yes | Yes | Yes | Passive |
+| JWT weaknesses | Login tokens that are unsigned (`alg: none`) or never expire | Yes | Yes | Yes | Yes | Reads tokens already in the browser; values never shown |
 | Logged-out access | Pages that show data without login | Yes | Yes | Yes | Yes | GET only |
 | Role checks (IDOR) | A low-permission user opening another user's records by ID | Yes | Yes | Yes | Yes (view only) | GET only on Test and Live |
+| CORS | A server that reflects any origin, or the `null` origin, especially with credentials | Yes | Yes | Yes | Yes | GET only with a foreign `Origin` header |
 | Open redirect | Redirect parameters that send users to other sites | Yes | Yes | Yes | Yes | The redirect target is read, never followed |
 | Reflected XSS | Marker text in URL parameters and search fields that runs as script | Yes | Yes | Yes | Yes | Harmless marker; URL and search fields only on Test and Live |
 | SQL injection signals | Database errors after special characters | Yes | Yes | Yes (gentle) | Yes (gentle) | GET parameters only on Test and Live |
+| Template injection signals | A `7*7` expression in URL parameters that the server evaluates to `49` | Yes | Yes | Yes | Yes | Harmless arithmetic marker, detection only; GET parameters |
 | Stored XSS | Marker text saved through forms that runs for other users | Yes | Yes | No | No | Saves data, so Local and Dev only |
 | Login rate limit | Unlimited password attempts | Yes | Yes | No | No | Could lock accounts, so Local and Dev only |
 
-**Limits on active checks:** requests are spaced out (default 2 per second on Live), stay on the project's own domain, and stop on the first sign of blocking by a firewall. Each finding is reported with a severity (Critical, High, Medium, Low), the URL, the evidence and how to fix it.
+**Limits on active checks:** requests are spaced out (default 2 per second on Live), stay on the project's own domain, and stop on the first sign of blocking by a firewall. Each finding is reported with a severity (Critical, High, Medium, Low), a CVSS 3.1 base score and vector for the vulnerability class, the URL, the evidence and how to fix it.
 
 The scan reduces risk; it does not prove the app is secure. It covers common, known problems (roughly the OWASP Top 10 basics).
 

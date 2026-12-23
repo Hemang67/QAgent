@@ -100,6 +100,10 @@ const PATTERNS: { name: string; severity: SeverityLevel; re: RegExp }[] = [
 ];
 const ENV_LINE = /^\s*(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_?KEY|TOKEN|PRIVATE_?KEY)[A-Z0-9_]*\s*=\s*["']?([^"'\s#]{8,})/gim;
 
+/** Token-shaped secrets that are safe to grep for in minified JS without flooding false positives. */
+export const JS_SECRET_PATTERNS = PATTERNS.filter((p) => p.name !== 'Password or key in code');
+export { PLACEHOLDER };
+
 /** Never show a secret in a report: the first four characters only. */
 export const mask = (s: string) => `${s.slice(0, 4)}${'*'.repeat(8)}`;
 

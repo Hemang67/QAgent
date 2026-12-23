@@ -25,7 +25,15 @@ const EXPOSED: { path: string; looksReal: (b: string) => boolean; what: string; 
   { path: '/phpinfo.php', looksReal: (b) => /phpinfo\(\)|PHP Version/.test(b), what: 'PHP configuration page', severity: 'High' },
   { path: '/server-status', looksReal: (b) => /Apache Server Status/i.test(b), what: 'Server status page', severity: 'Medium' },
   { path: '/actuator/env', looksReal: (b) => /"propertySources"/.test(b), what: 'Spring actuator', severity: 'High' },
+  { path: '/actuator', looksReal: (b) => /"_links"/.test(b) && /"(health|env|mappings)"/.test(b), what: 'Spring actuator index', severity: 'Medium' },
+  { path: '/actuator/mappings', looksReal: (b) => /"dispatcherServlets"|"dispatcherHandlers"/.test(b), what: 'Spring actuator route map', severity: 'Medium' },
   { path: '/elmah.axd', looksReal: (b) => /Error Log for/i.test(b), what: '.NET error log', severity: 'High' },
+  { path: '/trace.axd', looksReal: (b) => /Application Trace|Requests to this Application/i.test(b), what: '.NET request trace', severity: 'High' },
+  { path: '/_profiler', looksReal: (b) => /Symfony Profiler|sf-toolbar/i.test(b), what: 'Symfony profiler', severity: 'Medium' },
+  { path: '/_ignition/health-check', looksReal: (b) => /"can_execute_commands"|"healthy"/.test(b), what: 'Laravel Ignition debug endpoint', severity: 'High' },
+  { path: '/telescope/requests', looksReal: (b) => /Laravel Telescope|telescope-api/i.test(b), what: 'Laravel Telescope', severity: 'Medium' },
+  { path: '/horizon/api/stats', looksReal: (b) => /"jobsPerMinute"|"wait"\s*:|"queues"/.test(b), what: 'Laravel Horizon', severity: 'Medium' },
+  { path: '/h2-console', looksReal: (b) => /H2 Console|org\.h2\./i.test(b), what: 'H2 database console', severity: 'High' },
 ];
 const SWAGGER = ['/swagger.json', '/swagger/v1/swagger.json', '/v2/api-docs', '/v3/api-docs', '/openapi.json'];
 
@@ -40,6 +48,43 @@ export const checkExposed = async (client: SafeClient, baseUrl: string, env: Env
     for (const p of SWAGGER) {
       const r = await client.get(new URL(p, baseUrl).toString());
       if (r && r.res.status() === 200 && /"(swagger|openapi)"\s*:/.test(r.body)) found.push({ severity: 'Medium', check: 'Exposed files and URLs', url: new URL(p, baseUrl).toString(), evidence: 'API documentation is public on Live', fix: 'Turn it off in production or put it behind a login' });
+    }
+  }
+  return found;
+};
+
+const CORS_PROBE = 'https://qagent-cors-check.invalid';
+
+/**
+ * Sends a foreign Origin on read-only GETs and reads the CORS answer. A server
+ * that reflects any Origin (or allows the `null` origin), especially with
+ * credentials, lets another site read the response as the logged-in user.
+ */
+export const checkCors = async (client: SafeClient, s: Survey, baseUrl: string): Promise<Finding[]> => {
+  const found: Finding[] = [];
+  const fix = 'Allow only a fixed list of trusted origins; never reflect the request Origin together with credentials';
+  const targets = [...new Set([baseUrl, ...[...s.apis.keys()]])].slice(0, 15);
+  for (const url of targets) {
+    const r = await client.get(url, { origin: CORS_PROBE });
+    if (!r) continue;
+    const acao = r.res.headers()['access-control-allow-origin'];
+    const creds = /true/i.test(r.res.headers()['access-control-allow-credentials'] ?? '');
+    if (acao === CORS_PROBE) {
+      found.push({ severity: creds ? 'High' : 'Medium', check: 'CORS', url, evidence: creds ? 'The server reflects any Origin and allows credentials: another site could read this response as the logged-in user' : 'The server reflects any Origin in Access-Control-Allow-Origin', fix });
+      break;
+    }
+    if (acao === '*' && creds) {
+      found.push({ severity: 'Medium', check: 'CORS', url, evidence: 'Access-Control-Allow-Origin is "*" combined with credentials', fix });
+      break;
+    }
+  }
+  // A separate probe for the special "null" origin, which sandboxed iframes and some redirects send
+  // (skip it when reflection is already flagged: a server that reflects any Origin also reflects null)
+  for (const url of found.length ? [] : targets.slice(0, 5)) {
+    const r = await client.get(url, { origin: 'null' });
+    if (r && r.res.headers()['access-control-allow-origin'] === 'null') {
+      found.push({ severity: /true/i.test(r.res.headers()['access-control-allow-credentials'] ?? '') ? 'High' : 'Medium', check: 'CORS', url, evidence: 'The server allows the "null" origin, which any site can forge from a sandboxed iframe', fix });
+      break;
     }
   }
   return found;
@@ -197,6 +242,35 @@ export const checkSql = async (client: SafeClient, s: Survey): Promise<Finding[]
         const base = await client.get(url, headers);
         if (base && SQL_ERROR.test(base.body)) continue;
         found.push({ severity: 'High', check: 'SQL injection signals', url: `${u.pathname}?${k}=…`, evidence: `A quote in "${k}" caused a database error: ${res!.body.slice(Math.max(0, m.index - 30), m.index + 90).replace(/\s+/g, ' ')}`, fix: 'Use parameterised queries, and do not show database errors' });
+      }
+    }
+  }
+  return found;
+};
+
+// Each probe asks a template engine to compute 7*7; the signal is the evaluated "qa49qa", never the raw text
+const SSTI_PROBES = ['qa{{7*7}}qa', 'qa${7*7}qa', 'qa<%=7*7%>qa', 'qa#{7*7}qa'];
+const SSTI_HIT = 'qa49qa';
+
+/** A harmless arithmetic expression in GET parameters; a server that returns 49 evaluated it as a template. Detection only. */
+export const checkSsti = async (client: SafeClient, s: Survey): Promise<Finding[]> => {
+  const found: Finding[] = [];
+  const seen = new Set<string>();
+  const targets = new Map<string, Record<string, string>>();
+  for (const l of s.pages.flatMap((p) => p.queryLinks)) targets.set(l, {});
+  for (const [u, h] of s.apis) if (new URL(u).search) targets.set(u, h);
+  for (const [url, headers] of [...targets].slice(0, 20)) {
+    const u = new URL(url);
+    for (const k of u.searchParams.keys()) {
+      const key = `${u.pathname}?${k}`;
+      if (seen.has(key)) continue;
+      for (const probe of SSTI_PROBES) {
+        const res = await client.get(withParam(url, k, probe), headers);
+        if (res && res.body.includes(SSTI_HIT)) {
+          seen.add(key);
+          found.push({ severity: 'High', check: 'Template injection signals', url: `${key}=…`, evidence: `Parameter "${k}" evaluated a template expression (7*7 came back as 49)`, fix: 'Never pass user input into server-side templates; use a sandboxed, logic-less template' });
+          break;
+        }
       }
     }
   }

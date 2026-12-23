@@ -16,6 +16,7 @@ import ExcelJS from 'exceljs';
 import type { Workbook, Worksheet } from 'exceljs';
 import { ENV_LABEL, TEST_TYPE_LABEL, type PageResult } from '../../shared/types';
 import { countResults, type JobResult, type PageRecord } from '../records';
+import { cvssFor, severityBand } from '../security/cvss';
 import { writeGuide } from './guide';
 import { C, argb, colLetter, font, resultStyle, solid, thin } from './style';
 
@@ -294,12 +295,16 @@ const writeRunSheet = (wb: Workbook, job: JobResult, meta: RunMeta) => {
       'Security findings',
       [
         { key: 'severity', label: 'Severity' },
+        { key: 'cvss', label: 'CVSS 3.1', wrap: true, center: true },
         { key: 'check', label: 'Check', wrap: true },
         { key: 'url', label: 'URL or file', wrap: true },
         { key: 'evidence', label: 'Evidence', wrap: true },
         { key: 'fix', label: 'How to fix', wrap: true },
       ],
-      [...job.findings].sort((a, b) => rank[a.severity] - rank[b.severity]).map((f) => ({ ...f })),
+      [...job.findings].sort((a, b) => rank[a.severity] - rank[b.severity]).map((f) => {
+        const { score, vector } = cvssFor(f);
+        return { ...f, cvss: `${score.toFixed(1)} (${severityBand(score)})\n${vector}` };
+      }),
       null,
     );
   }

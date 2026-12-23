@@ -49,7 +49,8 @@ const scan = async (env) => {
     if (i > last + 1) inFindings = true;
     last = i;
     if (!inFindings) rows[String(r.getCell(1).value)] = String(r.getCell(4).value);
-    else if (['Critical', 'High', 'Medium', 'Low'].includes(String(r.getCell(1).value))) findings.push({ severity: r.getCell(1).value, check: r.getCell(2).value, url: String(r.getCell(3).value), evidence: String(r.getCell(4).value) });
+    // Security findings columns: Severity, CVSS 3.1, Check, URL, Evidence, How to fix
+    else if (['Critical', 'High', 'Medium', 'Low'].includes(String(r.getCell(1).value))) findings.push({ severity: r.getCell(1).value, cvss: String(r.getCell(2).value), check: r.getCell(3).value, url: String(r.getCell(4).value), evidence: String(r.getCell(5).value) });
   });
   return { rows, findings, all };
 };
@@ -76,6 +77,7 @@ try {
   check(full.findings.some((f) => f.check === 'Logged-out access' && f.url.includes('/api/open-orders')), 'the API that answers without a login is named');
   check(full.findings.some((f) => f.check === 'Logged-out access') && !full.findings.some((f) => f.check === 'Logged-out access' && f.url.includes('/api/colors')), 'protected APIs are not reported');
   check(!/fixture-fake-value-1234|fixture-fake-env-value|fixture-token/.test(full.all), 'secret and token values are masked in the workbook');
+  check(full.findings.some((f) => /CVSS:3\.1\//.test(f.cvss)), 'findings carry a CVSS 3.1 vector');
   const afterFull = await state();
   check(afterFull.guestbook >= 1, `Stored XSS really saved a test entry (${afterFull.guestbook})`);
   check(afterFull.loginAttempts >= 10, `Rate-limit check tried wrong passwords (${afterFull.loginAttempts} login calls)`);

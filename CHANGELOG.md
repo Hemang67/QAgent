@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 — 2026-12-23
+
+- The security scan has new read-only checks, in the same safe style as the rest (own site only, GET only, rate-limited, nothing that changes data):
+  - **CORS**: spots a server that trusts any website's origin, or the `null` origin, which can let another site read your data as the logged-in user.
+  - **Template injection signals**: a harmless `7*7` in a URL parameter; if the page comes back showing `49`, the server evaluated it — a serious flaw. Detection only, never code execution.
+  - **JWT weaknesses**: flags login tokens that are unsigned (`alg: none`) or never expire.
+  - **Secrets in served code**: finds cloud keys and tokens left in the public JavaScript bundles.
+  - **More exposed endpoints**: ASP.NET `trace.axd`, Symfony profiler, Laravel Telescope/Horizon/Ignition, Spring actuator, and the H2 console.
+  - **Weak Content-Security-Policy**: a CSP that is present but allows `unsafe-inline`, `unsafe-eval` or any host is now reported, not just a missing one.
+- Every security finding now carries its **CVSS 3.1 base score and vector** in the results workbook, alongside QAgent's own severity.
+
 ## 0.1.4 — 2026-11-18
 
 - New About section at the bottom of App settings: what QAgent is, who develops it, the version, and the folder where QAgent keeps its settings. **Help → About QAgent** now opens it.
