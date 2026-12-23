@@ -1,4 +1,6 @@
 import type { EnvName, PageResult, Problem, TestType } from '../shared/types';
+import type { LedgerResult } from './pentest/ledger';
+import type { ReconInventory } from './pentest/recon';
 import type { Finding } from './security/client';
 
 /** One row of results: a page, one of its tabs, or a run step such as login. */
@@ -35,6 +37,11 @@ export interface JobResult {
   appAccount: string;
   /** Security scan: findings with severity, URL, evidence and fix */
   findings?: Finding[];
+  /** Penetration test only: the scope and rules of engagement, one line each */
+  scope?: string[];
+  recon?: ReconInventory;
+  /** Each finding's status against the last run, fixed ones included */
+  retest?: LedgerResult[];
 }
 
 export const countResults = (records: PageRecord[]) => {

@@ -33,4 +33,20 @@ describe('CVSS 3.1 base score', () => {
     // An unmapped check falls back to its severity band
     expect(cvssFor({ severity: 'Low', check: 'Some new check', url: '', evidence: '', fix: '' }).score).toBeGreaterThan(0);
   });
+
+  it('has a class vector for each API and GraphQL check', () => {
+    const expected: Record<string, string> = {
+      'API missing authentication': 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
+      'Broken object level authorization': 'CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N',
+      'Excessive data exposure': 'CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N',
+      'GraphQL introspection': 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N',
+      'Mass assignment': 'CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N',
+      'Write object-level authorization': 'CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:H/A:N',
+    };
+    for (const [check, vector] of Object.entries(expected)) {
+      // Low falls back to a different vector from all of these, so only the class mapping can match
+      expect(cvssFor({ severity: 'Low', check, url: '', evidence: '', fix: '' }).vector).toBe(vector);
+      expect(baseScore(vector)).not.toBeNull();
+    }
+  });
 });

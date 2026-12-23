@@ -53,6 +53,43 @@ describe('results workbook', () => {
     expect(new Set(wb.worksheets.map((w) => w.name)).size).toBe(wb.worksheets.length);
   });
 
+  it('writes a pentest sheet with scope, findings-by-phase and a retest column', async () => {
+    const out = path.join(dir, 'pentest.xlsx');
+    const open = { severity: 'High' as const, check: 'API missing authentication', url: 'https://app.example.com/api/orders', evidence: 'Returned data without a token', fix: 'Require a session', phase: 'exploitation' as const, reproduction: 'GET /api/orders without a token' };
+    const unphased = { severity: 'Low' as const, check: 'Security headers', url: 'https://app.example.com/', evidence: 'No CSP', fix: 'Add one' };
+    const gone = { severity: 'Medium' as const, check: 'GraphQL introspection', url: 'https://app.example.com/graphql', evidence: 'No longer present', fix: 'Disable it', phase: 'recon' as const };
+    const pentest: JobResult = {
+      ...job('pentest', [{ ...rec('Mass assignment', 'unverified'), kind: 'check' }], 'failed'),
+      scope: ['Base URL https://app.example.com'],
+      recon: { framework: 'react', pages: 4, apis: ['https://app.example.com/api/orders'], schemas: ['https://app.example.com/openapi.json'], boxLevel: 'grey' },
+      findings: [unphased, open],
+      retest: [{ finding: open, status: 'regressed' }, { finding: unphased, status: 'new' }, { finding: gone, status: 'fixed' }],
+    };
+    const sheets = await writeWorkbook(out, [pentest], meta, () => {});
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(out);
+    const ws = wb.getWorksheet(sheets[0])!;
+    expect(sheets[0]).toContain('Pentest');
+    const grid: string[][] = [];
+    ws.eachRow((row) => grid.push((row.values as unknown[]).slice(1).map((v) => String(v ?? ''))));
+    const all = grid.flat().join('\n');
+    for (const want of ['Scope', 'Base URL https://app.example.com', 'Executive summary', 'Recon inventory', 'openapi.json', 'Findings by phase', 'Retest', 'Retest summary', 'Exploitation']) expect(all).toContain(want);
+    // Severity tiles count the current findings only; the fifth shows what was not checked
+    expect(['A4', 'B4', 'C4', 'D4', 'E4'].map((a) => ws.getCell(a).value)).toEqual(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNVERIFIED']);
+    expect(['A5', 'B5', 'C5', 'D5', 'E5'].map((a) => ws.getCell(a).value)).toEqual([0, 1, 0, 1, 1]);
+    expect(all).toContain('Not checked: Mass assignment');
+    // Phase order, the fixed finding included, an unphased one under analysis
+    const rows = grid.filter((r) => r[2]?.includes('CVSS:3.1/'));
+    expect(rows.map((r) => [r[0], r[3], r[8]])).toEqual([
+      ['Recon', 'GraphQL introspection', 'fixed'],
+      ['Vuln analysis', 'Security headers', 'new'],
+      ['Exploitation', 'API missing authentication', 'regressed'],
+    ]);
+    expect(rows[2][2]).toBe('7.5 (High)\nCVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N');
+    expect(rows[2][6]).toBe('GET /api/orders without a token');
+    expect(wb.getWorksheet('Run History')!.getCell('C5').value).toBe('Penetration test');
+  });
+
   it('refuses a results file that is not .xlsx', async () => {
     await expect(writeWorkbook(path.join(dir, 'r.csv'), [], meta, () => {})).rejects.toThrow(/\.xlsx/);
   });
