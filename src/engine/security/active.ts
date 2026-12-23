@@ -7,7 +7,7 @@ import { isFullScan, type Finding, type SafeClient } from './client';
 import { NotChecked } from './project';
 import type { Survey } from './passive';
 
-const looksLikeData = (body: string) => {
+export const looksLikeData = (body: string) => {
   try {
     const d = JSON.parse(body);
     return Array.isArray(d) ? d.length > 0 : !!d && typeof d === 'object' && Object.keys(d).length > 0;
