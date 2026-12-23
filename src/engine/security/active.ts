@@ -35,7 +35,7 @@ const EXPOSED: { path: string; looksReal: (b: string) => boolean; what: string; 
   { path: '/horizon/api/stats', looksReal: (b) => /"jobsPerMinute"|"wait"\s*:|"queues"/.test(b), what: 'Laravel Horizon', severity: 'Medium' },
   { path: '/h2-console', looksReal: (b) => /H2 Console|org\.h2\./i.test(b), what: 'H2 database console', severity: 'High' },
 ];
-const SWAGGER = ['/swagger.json', '/swagger/v1/swagger.json', '/v2/api-docs', '/v3/api-docs', '/openapi.json'];
+export const SWAGGER = ['/swagger.json', '/swagger/v1/swagger.json', '/v2/api-docs', '/v3/api-docs', '/openapi.json'];
 
 export const checkExposed = async (client: SafeClient, baseUrl: string, env: EnvName): Promise<Finding[]> => {
   const found: Finding[] = [];
