@@ -49,7 +49,7 @@ export const TEST_TYPE_LABEL: Record<TestType, string> = {
   pentest: 'Penetration test',
 };
 
-export const IMPLEMENTED_TYPES: TestType[] = ['smoke', 'impact', 'regression', 'flows', 'crud', 'a11y', 'perf', 'links', 'responsive', 'visual', 'security'];
+export const IMPLEMENTED_TYPES: TestType[] = ['smoke', 'impact', 'regression', 'flows', 'crud', 'a11y', 'perf', 'links', 'responsive', 'visual', 'security', 'pentest'];
 
 /** Where each test type may run (safety rule 3 and the test-type table). */
 export const TYPE_ENVS: Record<TestType, EnvName[]> = {

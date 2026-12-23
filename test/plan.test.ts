@@ -1,7 +1,7 @@
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { buildPlan, inspectProject, planPage } from '../src/planner/plan';
-import type { RouteInfo } from '../src/shared/types';
+import { IMPLEMENTED_TYPES, type RouteInfo } from '../src/shared/types';
 
 const route = (p: string, params: string[]): RouteInfo => ({ path: p, params, source: 'router' });
 
@@ -48,5 +48,30 @@ describe('building a run plan', () => {
     const plan = buildPlan(info, { envs: ['local'], types: ['smoke'], logins: { local: { mode: 'credentials', username: 'u', password: 'p' } } });
     expect(plan.logins.local?.password).toBe('p');
     expect(plan.fallbackDir).toContain(path.join('.qagent', 'results'));
+  });
+});
+
+describe('pentest planning', () => {
+  const info = inspectProject(path.resolve(__dirname, '..', 'fixtures', 'react-router-app'));
+
+  it('is now an implemented type', () => expect(IMPLEMENTED_TYPES).toContain('pentest'));
+
+  it('defaults box level to grey with a login, black without', () => {
+    const withLogin = buildPlan(info, { envs: ['local'], types: ['pentest'], logins: { local: { mode: 'credentials', username: 'u', password: 'p' } } });
+    expect(withLogin.jobs[0].boxLevel).toBe('grey');
+    const without = buildPlan(info, { envs: ['local'], types: ['pentest'], logins: {} });
+    expect(without.jobs[0].boxLevel).toBe('black');
+  });
+
+  it('refuses pentest on live without LIVE PENTEST', () => {
+    expect(() => buildPlan(info, { envs: ['live'], types: ['pentest'], logins: { live: { mode: 'credentials', username: 'a', password: 'b' } } })).toThrow(/LIVE PENTEST/);
+  });
+
+  it('refuses apiWrites outside local/dev', () => {
+    expect(() => buildPlan(info, { envs: ['test'], types: ['pentest'], apiWrites: true, confirmPentestWrites: 'YES', logins: {} })).toThrow();
+  });
+
+  it('requires YES for apiWrites', () => {
+    expect(() => buildPlan(info, { envs: ['local'], types: ['pentest'], apiWrites: true, logins: {} })).toThrow(/YES/);
   });
 });

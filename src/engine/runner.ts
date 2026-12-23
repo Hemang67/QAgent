@@ -1,5 +1,6 @@
 import type { Browser, BrowserContext } from 'playwright-core';
 import type { EngineMessage, EnvName, LoginPlan, PageResult, PlannedPage, RunJob, RunPlan, TestType } from '../shared/types';
+import { ENV_LABEL } from '../shared/types';
 import { launcher } from './browser';
 import { applySessionStorage, login, logout, type LoginState } from './login';
 import type { MonitorOptions } from './monitor';
@@ -8,6 +9,8 @@ import { Session } from './session';
 import { LinkCache, routeMatcher } from './checks/links';
 import { runCrud, runFlow } from './flows';
 import { needsRecord, RecordFinder } from './find-records';
+import { compareAndSave } from './pentest/ledger';
+import { plannedChecks, runPentest, type PentestInput } from './pentest/orchestrate';
 import { runSecurityScan } from './security/scan';
 import { visitPage, type VisitOptions } from './visit';
 
@@ -180,6 +183,7 @@ export class Runner {
     else if (job.type === 'flows') await this.flows(job, context, result);
     else if (job.type === 'crud') await this.crud(job, context, result);
     else if (job.type === 'security') await this.security(job, browser, context, lowContext, visit, loginPlan, state, result);
+    else if (job.type === 'pentest') await this.pentest(job, browser, context, lowContext, visit, loginPlan, state, result);
     else await this.pages(job, context, visit, result);
 
     result.endedAt = Date.now();
@@ -231,6 +235,50 @@ export class Runner {
       onStart: (route) => this.emit({ kind: 'page-start', env: job.env, type: job.type, route }),
       onRow: (row) => this.record(job, result, row, 16),
     });
+  }
+
+  /**
+   * Penetration test: the applicable checks, with recon and a retest against the last run.
+   * Black box starts from a fresh anonymous context (no login); grey/white reuse the authed one.
+   */
+  private async pentest(job: RunJob, browser: Browser, context: BrowserContext, lowContext: BrowserContext | null, visit: VisitOptions, loginPlan: LoginPlan, state: LoginState, result: JobResult) {
+    const box = job.boxLevel ?? 'grey';
+    const total = plannedChecks(job, job.env, box).length + 2; // + Page survey + Recon
+    this.emit({ kind: 'job-start', env: job.env, type: job.type, pages: total });
+
+    // Black box knows nothing: a fresh anonymous context, no login, no low-permission context
+    const anon = box === 'black' ? await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' }) : null;
+    try {
+      const input: PentestInput = {
+        job,
+        plan: this.plan,
+        browser,
+        context: anon ?? context,
+        lowContext: anon ? null : lowContext,
+        loginPlan,
+        loggedIn: anon ? false : state.ok,
+        monitor: visit.monitor,
+        isCancelled: () => this.cancelled,
+        onStart: (route) => this.emit({ kind: 'page-start', env: job.env, type: job.type, route }),
+        onRow: (row) => this.record(job, result, row, total),
+      };
+      const { findings, inventory, complete } = await runPentest(input);
+      result.findings = findings; // this run's findings only; the ledger adds fixed ones to the retest
+      result.recon = inventory;
+      // Only a complete run may mark findings that did not reappear as fixed
+      result.retest = complete ? compareAndSave(this.plan.projectRoot, job.env, findings) : [];
+      result.scope = [
+        `Target: ${job.baseUrl}`,
+        `Environment: ${ENV_LABEL[job.env]}`,
+        `Box level: ${box}`,
+        `Targets: ${(job.subTypes ?? ['web', 'api']).join(', ')}`,
+        `API write checks: ${job.apiWrites ? 'on' : 'off'}`,
+        `Login: ${loginPlan.mode}`,
+        `Blocked endpoints: ${this.plan.blockedEndpoints.length ? this.plan.blockedEndpoints.join(', ') : 'none'}`,
+      ];
+    } finally {
+      await anon?.close().catch(() => {});
+    }
   }
 
   /** Visits a page, announcing it first so the app can show what is being tested right now. */

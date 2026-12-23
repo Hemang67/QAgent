@@ -10,12 +10,14 @@ import {
   IMPLEMENTED_TYPES,
   TEST_TYPE_LABEL,
   TYPE_ENVS,
+  type BoxLevel,
   type EnvName,
   type LoginPlan,
   type PlannedPage,
   type RouteInfo,
   type RunJob,
   type RunPlan,
+  type SubType,
   type TestType,
 } from '../shared/types';
 
@@ -33,6 +35,16 @@ export interface RunChoices {
   confirmLiveSecurity?: string;
   /** Security scan: second, low-permission login per environment */
   lowLogins?: Partial<Record<EnvName, Pick<LoginPlan, 'mode' | 'username' | 'password'>>>;
+  /** Penetration test: how much the test knows (default grey with a login, black without) */
+  boxLevel?: BoxLevel;
+  /** Penetration test: what to target (default web + API) */
+  subTypes?: SubType[];
+  /** Penetration test: allow API write checks (Local/Dev only); needs YES typed */
+  apiWrites?: boolean;
+  /** A pentest on Live needs LIVE PENTEST typed */
+  confirmLivePentest?: string;
+  /** API write checks create and modify records: YES must be typed */
+  confirmPentestWrites?: string;
 }
 
 export interface ProjectInfo {
@@ -161,6 +173,14 @@ export const buildPlan = (info: ProjectInfo, choices: RunChoices): RunPlan => {
   if (choices.types.includes('crud') && choices.confirmCrud !== 'YES') throw new Error('Type YES to run CRUD: it creates and deletes test records');
   // Safety rule 4: the security scan on Live has its own confirmation
   if (choices.envs.includes('live') && choices.types.includes('security') && choices.confirmLiveSecurity !== 'LIVE SECURITY') throw new Error('Type LIVE SECURITY to scan the Live site');
+  // A penetration test on Live has its own, stronger confirmation
+  if (choices.envs.includes('live') && choices.types.includes('pentest') && choices.confirmLivePentest !== 'LIVE PENTEST') throw new Error('Type LIVE PENTEST to pentest the Live site');
+  // API write checks create and modify test records: YES, and only on Local/Dev
+  if (choices.apiWrites) {
+    if (choices.confirmPentestWrites !== 'YES') throw new Error('Type YES to allow API write checks: they create and modify test records');
+    const bad = choices.envs.filter((e) => e !== 'local' && e !== 'dev');
+    if (bad.length) throw new Error(`API write checks run on Local and Dev only, not ${bad.join(', ')}`);
+  }
   for (const env of choices.envs) {
     for (const t of choices.types) if (!TYPE_ENVS[t].includes(env)) throw new Error(`${TEST_TYPE_LABEL[t]} does not run on ${env}`);
   }
@@ -215,6 +235,13 @@ export const buildPlan = (info: ProjectInfo, choices: RunChoices): RunPlan => {
       }
       if (type === 'flows') job.flows = config.lists?.criticalFlows ?? [];
       if (type === 'crud') job.crud = config.lists?.crud ?? [];
+      if (type === 'pentest') {
+        // Grey box when a login was configured, black box (anonymous) when not
+        job.boxLevel = choices.boxLevel ?? (choice.mode !== 'skip' ? 'grey' : 'black');
+        job.subTypes = choices.subTypes ?? ['web', 'api'];
+        // Writes are forced off outside Local/Dev, even though the validation already blocks it
+        job.apiWrites = !!choices.apiWrites && (env === 'local' || env === 'dev');
+      }
       jobs.push(job);
     }
   }
