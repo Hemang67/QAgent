@@ -1,5 +1,5 @@
 import type { APIRequestContext, APIResponse } from 'playwright-core';
-import type { EnvName } from '../../shared/types';
+import type { EnvName, PentestPhase } from '../../shared/types';
 import { matchesBlocked } from '../guard';
 
 export type SeverityLevel = 'Critical' | 'High' | 'Medium' | 'Low';
@@ -10,6 +10,9 @@ export interface Finding {
   url: string;
   evidence: string;
   fix: string;
+  /** Penetration test only: the phase that found it, and how to repeat it */
+  phase?: PentestPhase;
+  reproduction?: string;
 }
 
 /** Local and Dev get every check; Test and Live only those that cannot change data or lock accounts. */

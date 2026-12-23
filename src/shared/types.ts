@@ -18,7 +18,14 @@ export type TestType =
   | 'links'
   | 'responsive'
   | 'visual'
-  | 'security';
+  | 'security'
+  | 'pentest';
+
+/** How much knowledge of the app a penetration test starts with. */
+export type BoxLevel = 'black' | 'grey' | 'white';
+/** What a penetration test targets. */
+export type SubType = 'web' | 'api';
+export type PentestPhase = 'recon' | 'analysis' | 'exploitation' | 'post';
 
 /**
  * Labels of controls QAgent never clicks while looking for a record: they change data,
@@ -39,6 +46,7 @@ export const TEST_TYPE_LABEL: Record<TestType, string> = {
   responsive: 'Responsive',
   visual: 'Visual change',
   security: 'Security scan',
+  pentest: 'Penetration test',
 };
 
 export const IMPLEMENTED_TYPES: TestType[] = ['smoke', 'impact', 'regression', 'flows', 'crud', 'a11y', 'perf', 'links', 'responsive', 'visual', 'security'];
@@ -56,6 +64,7 @@ export const TYPE_ENVS: Record<TestType, EnvName[]> = {
   responsive: ['local', 'dev', 'test', 'live'],
   visual: ['local', 'dev', 'test', 'live'],
   security: ['local', 'dev', 'test', 'live'],
+  pentest: ['local', 'dev', 'test', 'live'],
 };
 
 /** One recorded action. Values may use {{name}}: the unique QAgent-… name of a CRUD run. */
@@ -170,6 +179,10 @@ export interface RunJob {
   /** Critical flows and CRUD screens, for those types */
   flows?: FlowDef[];
   crud?: CrudDef[];
+  /** Penetration test: knowledge level, targets, and whether API writes are allowed */
+  boxLevel?: BoxLevel;
+  subTypes?: SubType[];
+  apiWrites?: boolean;
   /** Notes from planning, shown on the sheet (e.g. what Change-impact selected and why) */
   notes?: string[];
 }

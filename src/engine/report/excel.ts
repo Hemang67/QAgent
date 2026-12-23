@@ -30,7 +30,7 @@ export interface RunMeta {
 
 const SHORT_TYPE: Record<string, string> = {
   smoke: 'Smoke', impact: 'Impact', regression: 'Regression', flows: 'Flows', crud: 'CRUD', a11y: 'A11y',
-  perf: 'Perf', links: 'Links', responsive: 'Responsive', visual: 'Visual', security: 'Security',
+  perf: 'Perf', links: 'Links', responsive: 'Responsive', visual: 'Visual', security: 'Security', pentest: 'Pentest',
 };
 
 const text = (v: unknown) => (v === null || v === undefined ? '' : typeof v === 'number' ? v : String(v).slice(0, 32000));
