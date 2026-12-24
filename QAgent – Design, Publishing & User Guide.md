@@ -77,7 +77,7 @@ When the code names no source for a page, the run tries the first row of every l
 
 ## Test types
 
-QAgent offers 12 test types. Only CRUD and the opt-in pentest API write checks write data, both on Local and Dev only; neither ever writes on Live.
+QAgent offers 12 test types. CRUD writes data (Local, Dev and Test; never Live). The security scan and the penetration test also write on Local and Dev only — their Stored XSS check saves a marker through a form — and the penetration test's optional API write checks need `YES` typed. Nothing writes on Live.
 
 | # | Test type | What it checks | Local | Dev | Test | Live | Writes data | Setup needed |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -92,7 +92,7 @@ QAgent offers 12 test types. Only CRUD and the opt-in pentest API write checks w
 | 9 | Responsive (mobile view) | Phone (390 px) and tablet (820 px) widths: cut-off content, sideways scrolling, overlapping elements | Yes | Yes | Yes | Yes | No | None |
 | 10 | Visual change check | Screenshot of each page compared with the last approved baseline; one baseline kept per page | Yes | Yes | Yes | Yes | No | First run saves the baseline |
 | 11 | Security scan | Passive checks everywhere; active checks full on Local and Dev, restricted on Test and Live (next section) | Yes | Yes | Yes | Yes | No (stored XSS on Local and Dev only) | A second, low-permission login for role checks |
-| 12 | Penetration test | The security checks and new API checks run as six phases at a black/grey/white box level, with a dedicated report sheet and a retest against the last run (section after Security scan) | Yes | Yes | Yes | Yes | No by default; optional API write checks on Local and Dev only, with `YES` typed | A second, low-permission login for grey/white box; `LIVE PENTEST` to run on Live |
+| 12 | Penetration test | The security checks and new API checks run as phases at a black/grey/white box level, with a dedicated report sheet and a retest against the last run (section after Security scan) | Yes | Yes | Yes | Yes | Stored XSS on Local and Dev only (like the security scan); optional API write checks there too, with `YES` typed | A second, low-permission login for grey/white box; `LIVE PENTEST` to run on Live |
 
 **How a page is judged.** A page passes when something rendered, no loader is still visible, no API call is in flight for 750 ms, and no error was recorded. Results are passed, failed, skipped (no permission by design, a logout page, or set to skip) or unverified (not really checked, e.g. login skipped, the session rejected, or an ID missing). Pass rate = passed ÷ (passed + failed + unverified).
 
@@ -134,7 +134,7 @@ The scan reduces risk; it does not prove the app is secure. It covers common, kn
 
 ## Penetration test
 
-The penetration test runs the same checks as the security scan, plus new API checks, as a structured engagement: the findings are grouped into **six phases**, the tester chooses a **box level**, and the run can be scoped to the **web app, the API, or both**. It stays as safe as the security scan — own domain only, rate-limited, firewall-stop, honest `unverified` for anything not really tested — and it never writes on Test or Live.
+The penetration test runs the same checks as the security scan, plus new API checks, as a structured engagement: the tester chooses a **box level**, and the run can be scoped to the **web app, the API, or both**. The work follows the standard penetration-testing phases — scoping, reconnaissance, vulnerability analysis, exploitation, post-exploitation, and reporting/retest — which map onto the **four technical phases QAgent groups findings by in the report: recon, analysis, exploitation and post-exploitation**. It stays as safe as the security scan — own domain only, rate-limited, firewall-stop, honest `unverified` for anything not really tested. Like the security scan it writes only on Local and Dev (the Stored XSS check saves a marker through a form), and the optional API write checks add further writes there behind a `YES` confirmation; nothing writes on Test or Live.
 
 **Phases.** Every check is tagged with the phase it belongs to, and the report groups findings by phase:
 
@@ -143,11 +143,11 @@ The penetration test runs the same checks as the security scan, plus new API che
 | Scoping | Target, environment, box level, sub-types, write toggle, login and blocked endpoints are recorded as the rules of engagement (and shown on the sheet) | — |
 | Recon | The attack surface is inventoried: framework, pages, API calls seen, Swagger/OpenAPI and GraphQL endpoints | Exposed files, information leaks, secrets in served code, GraphQL introspection |
 | Vulnerability analysis | Passive and read-only active checks on what the app shows and the APIs it calls | Security headers, cookies, TLS, tokens in storage, JWT, missing authentication, excessive data exposure, logged-out access |
-| Exploitation | Harmless, read-only proof attempts; the optional API write checks live here | Open redirect, reflected XSS, SQL/template injection signals, stored XSS, mass assignment, write authorization |
+| Exploitation | Mostly harmless read-only proofs; the Stored XSS check saves a marker on Local and Dev, and the optional API write checks live here | Open redirect, reflected XSS, SQL/template injection signals, stored XSS, mass assignment, write authorization |
 | Post-exploitation | What a low-privileged user could reach | Role checks (IDOR), broken object-level authorization, login rate limit |
 | Reporting & retest | The dedicated sheet, and a comparison with the last run (new / open / fixed / regressed) | — |
 
-Non-goals are unchanged from the security scan: no network, host or infrastructure scanning, no privilege escalation, lateral movement or persistence, nothing that damages or exfiltrates data. "Exploitation" here means the same harmless proofs the security scan already does, plus the gated write checks below.
+Scoping and reporting/retest bracket the run; the report groups the findings by the four technical phases (recon, analysis, exploitation, post-exploitation). Non-goals are unchanged from the security scan: no network, host or infrastructure scanning, no privilege escalation, lateral movement or persistence, nothing that damages or exfiltrates data. "Exploitation" here means the same proofs the security scan already does — including the Stored XSS check, which writes on Local and Dev — plus the gated API write checks below.
 
 **Box levels.** The box level decides what the test knows and which session it uses:
 
@@ -167,8 +167,8 @@ Grey is the default when a login is configured; black when login is skipped.
 | Broken object-level authorization (BOLA) | A low-permission user reading another user's record by changing an ID in an API URL, where a visitor cannot read it and the server does not scope it by session | GET only; the second user's token is never captured, so on a bearer-token app without a proven second session it is `unverified`, never a finding |
 | Excessive data exposure | Responses that carry passwords, tokens, keys or full card/ID numbers | GET only; values masked in the report |
 | GraphQL introspection | A GraphQL endpoint that returns its whole schema to an introspection query | The one fixed, read-only query, which cannot change data (see below) |
-| Mass assignment *(write check)* | A server that binds a privileged field the client should not set (e.g. `isAdmin`, `role`) straight onto the stored record | Local and Dev only, with writes turned on; writes the original body back and reports anything it could not undo |
-| Write object-level authorization *(write check)* | A lower-privileged user modifying an object that is not theirs | Local and Dev only, with writes turned on; an additive marker only, never a delete; restores and reports |
+| Mass assignment *(write check)* | A server that binds a privileged field the client should not set (e.g. `isAdmin`, `role`) straight onto the stored record | Local and Dev only, with writes turned on; writes the original record back afterwards, and reports any endpoint it could not confirm restored |
+| Write object-level authorization *(write check)* | A lower-privileged user modifying an object that is not theirs | Local and Dev only, with writes turned on; adds a marker field only, never a delete; sets that marker back to `null` afterwards and reports any object it could not confirm clean |
 
 **The one write extension.** Every active request still goes through the same `SafeClient` (own domain, rate-limited, firewall-stop). It is GET by default; the penetration test adds exactly one non-GET path, `SafeClient.send`, used only by the GraphQL-introspection probe (a single fixed read-only query that cannot mutate) and by the two API write checks above. The write checks are impossible outside Local and Dev — the environment ceiling, the per-run write toggle, and the planner all gate them — and they are off unless the tester turns them on.
 
@@ -176,7 +176,7 @@ Grey is the default when a login is configured; black when login is skipped.
 
 **Report.** The penetration test has its own sheet: the scope / rules of engagement, an executive summary by severity, the recon inventory, findings grouped by phase (with CVSS 3.1 scores and a reproduction note), and a retest summary. History is kept per environment in `.qagent/pentest-findings.<env>.json`; a finding that does not reappear in a later complete run is marked **fixed**, one that comes back after being fixed is **regressed**. The file holds no secrets or reproduction steps — only what is needed to recognise the same finding again.
 
-> This design **supersedes** the shelved "pentest is never allowed on Live" proposal (`docs/superpowers/specs/2026-11-26-pentest-live-block-design.md`). A pentest may run on Live with `LIVE PENTEST`, because the write checks are already impossible there and every other check is as read-only as the security scan's — a blanket Live block would have added a special case without adding safety.
+> This design **supersedes** an earlier, shelved proposal to forbid penetration tests on Live outright. A pentest may run on Live with `LIVE PENTEST`, because the write checks are already impossible there (the Stored XSS and API write checks run on Local and Dev only) and every other check is as read-only as the security scan's — a blanket Live block would have added a special case without adding safety.
 
 **v1 limitations:**
 
@@ -185,7 +185,7 @@ Grey is the default when a login is configured; black when login is skipped.
 
 ## Safety rules
 
-Every run is read-only unless the chosen test type is CRUD (or the active security checks on Local and Dev), and these rules cannot be turned off by project config.
+Every run is read-only unless the chosen test type is CRUD, or an active Local/Dev check of the security scan or penetration test (the Stored XSS check, and the penetration test's opt-in API write checks). These rules cannot be turned off by project config.
 
 1. **Read-only by default.** Every request other than GET, HEAD and OPTIONS is blocked in the browser before it reaches the server. Two exceptions let pages that read data with POST still work: GraphQL queries (never mutations or subscriptions) and calls the project lists in `readOnlyAllow` (e.g. `"POST /api/orders/search"`). Service workers are disabled so no request can go around the block.
 2. **Blocked side effects.** Endpoints that email, book carriers, charge payments or call third parties are blocked in every test type, CRUD included. QAgent suggests candidates by name (send, email, sms, notify, book, tender, ship, void, cancel, charge, pay, refund, invoice, label); the project's list lives in `.qagent.json`.

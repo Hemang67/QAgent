@@ -20,7 +20,7 @@ const TEST_TYPES: [string, string, string, string][] = [
   ['Responsive', 'Phone (390 px) and tablet (820 px) widths: cut-off content, sideways scrolling, overlaps.', 'No', 'Local, Dev, Test, Live'],
   ['Visual change', 'Screenshot of each page compared with the last approved baseline.', 'No', 'Local, Dev, Test, Live'],
   ['Security scan', 'Passive checks everywhere; active checks full on Local and Dev, restricted on Test and Live.', 'No (stored XSS on Local and Dev only)', 'Local, Dev, Test, Live'],
-  ['Penetration test', 'The security checks run as six phases (recon, analysis, exploitation, post) with a black/grey/white box level, plus API checks (missing auth, broken object-level authorization, excessive data exposure, GraphQL introspection). A dedicated sheet with scope, recon inventory, findings by phase and a retest against the last run.', 'No by default; optional API write checks (mass assignment, write authorization) on Local and Dev only, with YES typed', 'Local, Dev, Test, Live'],
+  ['Penetration test', 'The security checks and new API checks (missing auth, broken object-level authorization, excessive data exposure, GraphQL introspection) run as a scoped engagement, grouped by four phases (recon, analysis, exploitation, post-exploitation) at a black/grey/white box level. A dedicated sheet with scope, recon inventory, findings by phase and a retest against the last run.', 'Stored XSS on Local and Dev only (like the security scan); optional API write checks (mass assignment, write authorization) on Local and Dev too, with YES typed', 'Local, Dev, Test, Live'],
 ];
 
 const RESULTS: [string, { fill: string; font: string }, string][] = [

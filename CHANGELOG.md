@@ -2,13 +2,13 @@
 
 ## 0.3.0 — 2026-12-24
 
-- **New test type: Penetration test.** It runs the security checks as a structured engagement — recon, vulnerability analysis, exploitation and post-exploitation phases — at a **box level** you choose: black (anonymous, outside view), grey (a logged-in user) or white (adds your project's own routes). You can scope it to the **web app, the API, or both**.
+- **New test type: Penetration test.** It runs the security checks as a structured engagement — recon, vulnerability analysis, exploitation and post-exploitation phases — at a **box level** you choose: black (anonymous, outside view), grey (a logged-in user) or white (adds your project's own routes). You can scope it to the **web app, the API, or both**. Like the security scan it writes only on Local and Dev (the Stored XSS check saves a marker through a form); on Test and Live it is read-only.
 - **New API checks**, read-only by default:
   - **Missing authentication**: an API the app calls with a token is tried again with no session; if it still returns data, it is reported.
   - **Broken object-level authorization (BOLA)**: as a second, low-permission user, QAgent changes a record ID in an API URL and reports when another user's record comes back. Bearer-token apps without a proven second session are left `unverified`, never passed.
   - **Excessive data exposure**: flags responses that carry passwords, tokens, keys or full card/ID numbers. Values are masked in the report.
   - **GraphQL introspection**: reports a GraphQL endpoint that returns its whole schema to anyone.
-- **Optional API write checks on Local and Dev only** (off by default; you type `YES`): **mass assignment** (does the server bind a privileged field the client should not set?) and **write object-level authorization**. Every write goes through the same safe client — own domain only, rate-limited, stops at the first firewall-like answer — restores what it changed, and reports anything it could not undo.
+- **Optional API write checks on Local and Dev only** (off by default; you type `YES`): **mass assignment** (does the server bind a privileged field the client should not set?) and **write object-level authorization**. Every write goes through the same safe client — own domain only, rate-limited, stops at the first firewall-like answer. The mass-assignment check writes the original record back afterwards and the write-authorization check clears its marker field; anything that cannot be confirmed clean is reported for cleanup.
 - **Dedicated report sheet**: scope and rules of engagement, an executive summary, the recon inventory (framework, pages, APIs and schema endpoints seen), findings grouped by phase with CVSS 3.1 scores, and a **retest** column that compares this run with the last and marks each finding new, open, fixed or regressed (history is kept in `.qagent/pentest-findings.<env>.json`).
 - **Confirmations**: a pentest on Live needs `LIVE PENTEST` typed; the API write checks need `YES`. CRUD and writes are still never offered on Live.
 

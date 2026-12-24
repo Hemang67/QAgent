@@ -26,7 +26,7 @@ const ORDERS = [
 //   CLEAN counterparts (must NOT be flagged):
 //   * GET /api/me/:id      — session-scoped, ignores the id in the path (BOLA-safe)
 //   * PUT /api/settings    — whitelists its fields (mass-assignment-safe)
-//   * GET /api/me, /api/settings, /api/orders — carry no sensitive fields (exposure-safe)
+//   * GET /api/me/:id, /api/settings, /api/orders — carry no sensitive fields (exposure-safe)
 // The two write flaws only mutate when the gated write checks run (Local/Dev +
 // the write toggle). /api/test/state counts the writes so the e2e can prove the
 // Test run wrote nothing, and /api/test/reset puts everything back.
@@ -36,6 +36,7 @@ const cleanSettings = () => ({ id: 1, theme: 'light', notify: true });
 let profile = cleanProfile();
 let settings = cleanSettings();
 let profileWrites = 0;
+let settingsWrites = 0;
 let introspectionOn = true;
 
 // A GraphQL schema returned to an introspection query
@@ -88,7 +89,7 @@ const mockApi = {
         return res.end();
       }
       if (url.pathname === '/api/open-orders') return json(res, 200, ORDERS);
-      if (url.pathname === '/api/test/state') return json(res, 200, { guestbook: GUESTBOOK.length, loginAttempts, profileWrites, profileHasAdmin: !!profile.isAdmin });
+      if (url.pathname === '/api/test/state') return json(res, 200, { guestbook: GUESTBOOK.length, loginAttempts, profileWrites, settingsWrites, profileHasAdmin: !!profile.isAdmin });
       // Planted flaw: GraphQL introspection left on (no session needed, which is the point).
       // Reachable without a login so the pentest's fixed-path probe (/api/graphql) trips it.
       if (url.pathname === '/api/graphql' && req.method === 'POST') {
@@ -137,7 +138,9 @@ const mockApi = {
       if (url.pathname === '/api/settings' && req.method === 'GET') return json(res, 200, settings);
       if (url.pathname === '/api/settings' && req.method === 'PUT') {
         const b = await readBody(req);
+        // Whitelist: a privileged field the client sends (isAdmin, role, …) is dropped
         settings = { id: settings.id, theme: typeof b.theme === 'string' ? b.theme : settings.theme, notify: typeof b.notify === 'boolean' ? b.notify : settings.notify };
+        settingsWrites++;
         return json(res, 200, settings);
       }
       // CLEAN BOLA counterpart: session-scoped, the id in the path is ignored
@@ -165,6 +168,7 @@ const mockApi = {
         profile = cleanProfile();
         settings = cleanSettings();
         profileWrites = 0;
+        settingsWrites = 0;
         return json(res, 200, { ok: true });
       }
       if (url.pathname === '/api/colors' && req.method === 'GET') return json(res, 200, COLORS);
