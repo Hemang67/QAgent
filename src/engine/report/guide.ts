@@ -55,13 +55,13 @@ const SHEETS: [string, string][] = [
 const ENVIRONMENTS: [string, string][] = [
   ['Local', 'Your machine. QAgent starts the app with the start command in .qagent.json if it is not already running.'],
   ['Dev / Test', 'Shared servers. Their URLs are in .qagent.json.'],
-  ['Live', 'Production. Read-only test types only; you type LIVE to start (LIVE SECURITY for the security scan). CRUD is never offered.'],
+  ['Live', 'Production. Read-only test types only; you type LIVE to start (LIVE SECURITY for the security scan, LIVE PENTEST for the penetration test). CRUD is never offered.'],
 ];
 
 const SAFETY = [
   'Read-only by default: every request other than GET, HEAD and OPTIONS is blocked in the browser before it reaches the server (GraphQL queries and calls listed in readOnlyAllow are let through).',
   'Endpoints that email, ship, book, charge or call third parties (blockedEndpoints in .qagent.json) are blocked in every test type, CRUD included.',
-  'No CRUD on Live. Live runs need LIVE typed to start.',
+  'No CRUD on Live. Live runs need LIVE typed to start (LIVE SECURITY to scan, LIVE PENTEST to pentest); CRUD and the penetration test’s API write checks need YES, and those write checks run on Local and Dev only.',
   'Login every run. Credentials and sessions are never stored; the session folder is deleted when the run ends.',
   'Only the project’s own domain is tested; fonts and CDNs load but are never scanned or crawled.',
   'A page that was not really checked is unverified, never passed.',

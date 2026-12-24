@@ -57,12 +57,13 @@ Then, on your own project:
 | Responsive | Phone and tablet widths: sideways scrolling, cut-off content, overlaps | No | All |
 | Visual change | Screenshots against approved baselines; approve changes on the Results screen | No | All |
 | Security scan | 15 checks, from vulnerable libraries and secrets to XSS, SQL injection signals and role checks | Stored-XSS markers on Local and Dev only | All; read-only on Test and Live |
+| Penetration test | The security checks plus API checks (missing auth, broken object-level authorization, excessive data exposure, GraphQL introspection) run as a scoped engagement in four phases (recon, analysis, exploitation, post-exploitation) at a black / grey / white box level, with a dedicated sheet (scope, recon inventory, findings by phase) and a retest against the last run | Stored-XSS markers like the security scan, plus optional API write checks, on Local and Dev only (the write checks need `YES`) | All; read-only on Test and Live |
 
 ## Safety
 
 - **Read-only by default.** Non-GET requests are blocked in the browser. GraphQL queries and calls you list in `readOnlyAllow` are let through.
 - **Blocked endpoints** (email, ship, book, charge…) are never called, in any test type, CRUD included. Setup suggests them from your code.
-- **Live needs confirmation:** type `LIVE` to run against it, and `LIVE SECURITY` to scan it. CRUD never runs on Live. CRUD needs `YES`.
+- **Live needs confirmation:** type `LIVE` to run against it, `LIVE SECURITY` to scan it, and `LIVE PENTEST` to run a penetration test on it. CRUD never runs on Live. CRUD needs `YES`, and so do the penetration test's API write checks (which run on Local and Dev only).
 - **Nothing is stored.** Passwords are typed for each run and kept in memory only; the login session is deleted when the run ends.
 - **Own domain only.** Other domains load (fonts, CDNs) but are never tested, scanned or crawled.
 - **Honest results.** A page that was not really checked is unverified, never passed.
@@ -97,7 +98,9 @@ qagent new-pages <project> [--base main]   # pages and risky calls added since a
 qagent run <project> --env local --types smoke,regression --login browser
 ```
 
-`run` options: `--env local,dev,test,live`, `--types` (any of `smoke impact regression flows crud a11y perf links responsive visual security`), `--login browser|credentials|skip` (credentials from `QAGENT_USERNAME` / `QAGENT_PASSWORD`, or typed), `--low-login credentials` (second user for role checks, from `QAGENT_LOW_USERNAME` / `QAGENT_LOW_PASSWORD`), `--base <branch>`, `--headed`, `--crawl`, and the confirmations `--confirm LIVE`, `--confirm-security "LIVE SECURITY"`, `--confirm-crud YES`.
+`run` options: `--env local,dev,test,live`, `--types` (any of `smoke impact regression flows crud a11y perf links responsive visual security pentest`), `--login browser|credentials|skip` (credentials from `QAGENT_USERNAME` / `QAGENT_PASSWORD`, or typed), `--low-login credentials` (second user for role checks, from `QAGENT_LOW_USERNAME` / `QAGENT_LOW_PASSWORD`), `--base <branch>`, `--headed`, `--crawl`, and the confirmations `--confirm LIVE`, `--confirm-security "LIVE SECURITY"`, `--confirm-crud YES`.
+
+A penetration test (`--types pentest`) adds `--box-level black|grey|white` (how much it knows; defaults to grey with a login, black without), `--sub-types web,api` (what to target; both by default), `--api-writes` (the optional API write checks — mass assignment, write authorization — which run on Local and Dev only and need `--confirm-pentest-writes YES`), and `--confirm-pentest "LIVE PENTEST"` to run on Live.
 
 ## Development
 
