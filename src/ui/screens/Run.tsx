@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { BrowserStatus, ProjectView, RunLogin } from '../../shared/ipc';
-import { ENV_LABEL, ENV_NAMES, IMPLEMENTED_TYPES, TEST_TYPE_LABEL, TYPE_ENVS, type EnvName, type LoginMode, type TestType } from '../../shared/types';
+import { ENV_LABEL, ENV_NAMES, IMPLEMENTED_TYPES, TEST_TYPE_LABEL, TYPE_ENVS, type BoxLevel, type EnvName, type LoginMode, type SubType, type TestType } from '../../shared/types';
 import { api } from '../api';
 import { FileLink, Notice, PageHead, Result, WorkbookButtons } from '../components';
 import type { RunState } from '../runState';
@@ -8,6 +8,12 @@ import { Lanes, Radar, RadarLegend, Targets, Terminal, clock, useNow } from '../
 
 const TYPES = Object.keys(TEST_TYPE_LABEL) as TestType[];
 const LOGIN_LABEL: Record<LoginMode, string> = { browser: 'Log in myself in a browser window', credentials: 'Type username and password', skip: 'Skip login' };
+const BOX_LEVELS: [BoxLevel, string, string][] = [
+  ['black', 'Black box', 'An outside attacker: no login, no source.'],
+  ['grey', 'Grey box', 'With the configured login, no source.'],
+  ['white', 'White box', 'With the login, and reads the project source.'],
+];
+const SUB_TYPES: [SubType, string][] = [['web', 'Web'], ['api', 'API']];
 
 interface Props {
   project: ProjectView;
@@ -25,6 +31,11 @@ export default function Run({ project, run, dispatch, onResults, onSetup }: Prop
   const [live, setLive] = useState('');
   const [crudYes, setCrudYes] = useState('');
   const [liveSecurity, setLiveSecurity] = useState('');
+  const [boxChoice, setBoxChoice] = useState<BoxLevel>();
+  const [subTypes, setSubTypes] = useState<SubType[]>(['web', 'api']);
+  const [writes, setWrites] = useState(false);
+  const [writesYes, setWritesYes] = useState('');
+  const [livePentest, setLivePentest] = useState('');
   const [low, setLow] = useState<Partial<Record<EnvName, { username: string; password: string }>>>({});
   const [baseBranch, setBaseBranch] = useState(project.config.baseBranch ?? '');
   const [error, setError] = useState('');
@@ -56,11 +67,18 @@ export default function Run({ project, run, dispatch, onResults, onSetup }: Prop
   const chosen = types.filter((t) => !unavailable(t));
   const crudChosen = chosen.includes('crud');
   const securityChosen = chosen.includes('security');
-  const canStart = envs.length > 0 && chosen.length > 0 && (!liveChosen || live === 'LIVE') && (!liveChosen || !securityChosen || liveSecurity === 'LIVE SECURITY') && (!crudChosen || crudYes === 'YES') && !missingCreds && !noBrowser;
+  const pentestChosen = chosen.includes('pentest');
+  // Unchosen, the planner picks per environment: grey with a login, black without
+  const defaultBoxes = new Set<BoxLevel>(envs.map((e) => (login(e).mode === 'skip' ? 'black' : 'grey')));
+  const box = boxChoice ?? (defaultBoxes.size === 1 ? [...defaultBoxes][0] : undefined);
+  // Write checks exist only for the API, with a login, on Local and Dev
+  const writesBlocked = !envs.length || envs.some((e) => e !== 'local' && e !== 'dev') ? 'Local and Dev only' : box === 'black' ? 'Needs grey or white box' : !subTypes.includes('api') ? 'Needs the API target' : null;
+  const apiWrites = pentestChosen && writes && !writesBlocked;
+  const canStart = (!pentestChosen || subTypes.length > 0) && (!liveChosen || !pentestChosen || livePentest === 'LIVE PENTEST') && (!apiWrites || writesYes === 'YES') && envs.length > 0 && chosen.length > 0 && (!liveChosen || live === 'LIVE') && (!liveChosen || !securityChosen || liveSecurity === 'LIVE SECURITY') && (!crudChosen || crudYes === 'YES') && !missingCreds && !noBrowser;
 
   const start = async () => {
     setError('');
-    const req = { root: project.root, envs, types: chosen, logins: Object.fromEntries(envs.map((e) => [e, login(e)])), confirmLive: live, confirmCrud: crudYes, baseBranch: baseBranch.trim(), confirmLiveSecurity: liveSecurity, lowLogins: Object.fromEntries(Object.entries(low).filter(([, v]) => v?.username && v.password).map(([k, v]) => [k, { mode: 'credentials' as const, ...v }])) };
+    const req = { root: project.root, envs, types: chosen, logins: Object.fromEntries(envs.map((e) => [e, login(e)])), confirmLive: live, confirmCrud: crudYes, baseBranch: baseBranch.trim(), confirmLiveSecurity: liveSecurity, lowLogins: Object.fromEntries(Object.entries(low).filter(([, v]) => v?.username && v.password).map(([k, v]) => [k, { mode: 'credentials' as const, ...v }])), boxLevel: boxChoice, subTypes, apiWrites, confirmLivePentest: livePentest, confirmPentestWrites: writesYes };
     dispatch({ kind: 'begin', root: project.root });
     const r = await api.startRun(req);
     // Passwords leave the window's memory once the engine has them
@@ -68,6 +86,9 @@ export default function Run({ project, run, dispatch, onResults, onSetup }: Prop
     setLive('');
     setCrudYes('');
     setLiveSecurity('');
+    setLivePentest('');
+    setWrites(false);
+    setWritesYes('');
     setLow({});
     if (!r.ok) {
       setError(r.error ?? 'The run did not start');
@@ -198,6 +219,60 @@ export default function Run({ project, run, dispatch, onResults, onSetup }: Prop
               This runs read-only security checks against the <strong>Live</strong> site. Type <strong>LIVE SECURITY</strong> to confirm:
             </span>
             <input type="text" value={liveSecurity} onChange={(e) => setLiveSecurity(e.target.value)} style={{ width: 150 }} aria-label="Type LIVE SECURITY to confirm" />
+          </div>
+        </Notice>
+      )}
+
+      {pentestChosen && (
+        <div className="card">
+          <h2>Penetration test</h2>
+          <p className="muted small">Only test sites you own or have permission to test.</p>
+          <div className="stack" role="radiogroup" aria-label="Box level">
+            {BOX_LEVELS.map(([level, name, about]) => (
+              <label key={level} className="check">
+                <input type="radio" name="box-level" checked={box === level} onChange={() => setBoxChoice(level)} />
+                <span>
+                  <strong>{name}</strong> <span className="muted small">{about}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="row" style={{ marginTop: 14 }}>
+            <span className="muted small">Targets:</span>
+            {SUB_TYPES.map(([s, name]) => (
+              <label key={s} className="check">
+                <input type="checkbox" checked={subTypes.includes(s)} onChange={() => setSubTypes((l) => (l.includes(s) ? l.filter((x) => x !== s) : SUB_TYPES.map(([x]) => x).filter((x) => x === s || l.includes(x))))} />
+                {name}
+              </label>
+            ))}
+            {!subTypes.length && <span className="muted small">Choose at least one.</span>}
+          </div>
+          <div className="row" style={{ marginTop: 14 }}>
+            <label className="check">
+              <input type="checkbox" disabled={!!writesBlocked} checked={apiWrites} onChange={(e) => setWrites(e.target.checked)} />
+              API write checks (Local/Dev only)
+            </label>
+            {writesBlocked && <span className="muted small">{writesBlocked}</span>}
+            {apiWrites && (
+              <>
+                <span className="small">They create and modify test records. Type <strong>YES</strong>:</span>
+                <input type="text" value={writesYes} onChange={(e) => setWritesYes(e.target.value)} style={{ width: 100 }} aria-label="Type YES to confirm API write checks" />
+              </>
+            )}
+          </div>
+          <Notice kind="info">
+            <strong>Scope:</strong> {envs.map((e) => `${ENV_LABEL[e]} (${project.urls[e]!.url})`).join(', ') || 'no environment chosen'} · {box ? `${box} box` : 'grey box with a login, black box without'} · {subTypes.map((s) => SUB_TYPES.find(([x]) => x === s)![1]).join(' + ') || 'no target'} · API writes {apiWrites ? 'on' : 'off'}. Only these sites&apos; own domains are tested.
+          </Notice>
+        </div>
+      )}
+
+      {pentestChosen && liveChosen && (
+        <Notice kind="warn">
+          <div className="row">
+            <span>
+              This runs a penetration test against the <strong>Live</strong> site. Type <strong>LIVE PENTEST</strong> to confirm:
+            </span>
+            <input type="text" value={livePentest} onChange={(e) => setLivePentest(e.target.value)} style={{ width: 150 }} aria-label="Type LIVE PENTEST to confirm" />
           </div>
         </Notice>
       )}

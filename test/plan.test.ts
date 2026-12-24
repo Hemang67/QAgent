@@ -63,6 +63,13 @@ describe('pentest planning', () => {
     expect(without.jobs[0].boxLevel).toBe('black');
   });
 
+  it('carries subTypes and box level onto the pentest job', () => {
+    const plan = buildPlan(info, { envs: ['local'], types: ['pentest'], subTypes: ['api'], boxLevel: 'white', logins: { local: { mode: 'credentials', username: 'a', password: 'b' } } });
+    const job = plan.jobs.find((j) => j.type === 'pentest')!;
+    expect(job.subTypes).toEqual(['api']);
+    expect(job.boxLevel).toBe('white');
+  });
+
   it('refuses pentest on live without LIVE PENTEST', () => {
     expect(() => buildPlan(info, { envs: ['live'], types: ['pentest'], logins: { live: { mode: 'credentials', username: 'a', password: 'b' } } })).toThrow(/LIVE PENTEST/);
   });

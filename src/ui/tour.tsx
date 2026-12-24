@@ -68,7 +68,7 @@ export const buildSteps = (go: (s: Screen) => void, openDemo: () => Promise<void
     title: 'Choose what to test',
     text: 'Smoke is a quick check that runs first: if it fails, the other types are skipped there. Full regression opens every page and every tab.',
     details: [
-      '11 test types: Smoke, Change-impact, Full regression, Critical flows, CRUD, Accessibility, Performance, Broken links, Responsive, Visual change and Security scan.',
+      '12 test types: Smoke, Change-impact, Full regression, Critical flows, CRUD, Accessibility, Performance, Broken links, Responsive, Visual change, Security scan and Penetration test.',
       'Tick Full regression yourself, or press Next to tick it.',
     ],
     target: '[data-tour="types"]',

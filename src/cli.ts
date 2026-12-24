@@ -5,6 +5,7 @@
  *
  *   node dist/cli.js pages <project>
  *   node dist/cli.js run <project> --env local,dev --types smoke,regression --login browser|credentials|skip [--headed] [--crawl] [--base origin/main] [--confirm LIVE] [--confirm-crud YES] [--low-login credentials] [--confirm-security "LIVE SECURITY"]
+ *        Penetration test (--types pentest): [--box-level black|grey|white] [--sub-types web,api] [--api-writes] [--confirm-pentest "LIVE PENTEST"] [--confirm-pentest-writes YES]
  *
  * Credentials: QAGENT_USERNAME / QAGENT_PASSWORD, or typed when asked. Never written anywhere.
  */
@@ -14,7 +15,7 @@ import readline from 'readline';
 import { buildPlan, inspectProject, type RunChoices } from './planner/plan';
 import { ensureLocalApp } from './planner/local-server';
 import { findNewPages } from './planner/new-pages';
-import { ENV_NAMES, TEST_TYPE_LABEL, type EngineMessage, type EnvName, type LoginMode, type TestType } from './shared/types';
+import { ENV_NAMES, TEST_TYPE_LABEL, type BoxLevel, type EngineMessage, type EnvName, type LoginMode, type SubType, type TestType } from './shared/types';
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -60,6 +61,13 @@ const run = async (root: string) => {
   for (const e of envs) if (!ENV_NAMES.includes(e)) throw new Error(`Unknown environment "${e}"`);
   for (const t of types) if (!TEST_TYPE_LABEL[t]) throw new Error(`Unknown test type "${t}"`);
 
+  // Penetration test options; unset means the planner's defaults
+  const boxLevel = flag('box-level') as BoxLevel | undefined;
+  const subTypes = flag('sub-types')?.split(',') as SubType[] | undefined;
+  const apiWrites = has('api-writes');
+  if (boxLevel && !['black', 'grey', 'white'].includes(boxLevel)) throw new Error(`Unknown box level "${boxLevel}"`);
+  for (const s of subTypes ?? []) if (s !== 'web' && s !== 'api') throw new Error(`Unknown sub-type "${s}"`);
+
   // Safety rule 4: Live needs LIVE typed
   if (envs.includes('live')) {
     const typed = flag('confirm') ?? (await ask('Type LIVE to run against the Live site: '));
@@ -85,11 +93,16 @@ const run = async (root: string) => {
   // Safety rule 4: the security scan on Live has its own confirmation
   let confirmLiveSecurity: string | undefined;
   if (envs.includes('live') && types.includes('security')) confirmLiveSecurity = flag('confirm-security') ?? (await ask('Only scan sites you own or may test. Type LIVE SECURITY to continue: '));
+  // The penetration test on Live and its API write checks each have their own confirmation
+  let confirmLivePentest: string | undefined;
+  if (envs.includes('live') && types.includes('pentest')) confirmLivePentest = flag('confirm-pentest') ?? (await ask('Only pentest sites you own or may test. Type LIVE PENTEST to continue: '));
+  let confirmPentestWrites: string | undefined;
+  if (apiWrites) confirmPentestWrites = flag('confirm-pentest-writes') ?? (await ask('API write checks create and modify test records (Local/Dev only). Type YES to continue: '));
   // Second, low-permission login for the role checks: QAGENT_LOW_USERNAME / QAGENT_LOW_PASSWORD
   const lowLogins: RunChoices['lowLogins'] = {};
   if (flag('low-login') === 'credentials') for (const env of envs) lowLogins[env] = { mode: 'credentials', username: process.env.QAGENT_LOW_USERNAME, password: process.env.QAGENT_LOW_PASSWORD };
 
-  const plan = buildPlan(info, { envs, types, logins, headless: !has('headed'), baseBranch: flag('base'), confirmCrud, confirmLiveSecurity, lowLogins });
+  const plan = buildPlan(info, { envs, types, logins, headless: !has('headed'), baseBranch: flag('base'), confirmCrud, confirmLiveSecurity, lowLogins, boxLevel, subTypes, apiWrites, confirmLivePentest, confirmPentestWrites });
   console.log(`${info.name}: ${envs.join(', ')} × ${types.map((t) => TEST_TYPE_LABEL[t]).join(', ')} — ${info.routes.length || 'crawled'} page(s), browser ${plan.browser.channel ?? 'chromium'}`);
 
   let stopLocal = () => {};
@@ -156,7 +169,7 @@ const main = async () => {
     return;
   }
   if (cmd === 'run') return run(root);
-  console.log('Usage:\n  qagent pages <project>\n  qagent new-pages <project> [--base origin/main]\n  qagent run <project> --env local --types smoke,regression --login browser|credentials|skip [--headed]');
+  console.log('Usage:\n  qagent pages <project>\n  qagent new-pages <project> [--base origin/main]\n  qagent run <project> --env local --types smoke,regression --login browser|credentials|skip [--headed]\n      pentest: [--box-level <black|grey|white>] [--sub-types <web,api>] [--api-writes] [--confirm-pentest "LIVE PENTEST"] [--confirm-pentest-writes YES]');
 };
 
 main().catch((e) => {

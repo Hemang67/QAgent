@@ -1,7 +1,7 @@
 // The contract between the window (React) and the main process. The window
 // reaches the main process only through `window.qagent`, built in the preload.
 import type { QAgentConfig } from './config';
-import type { EngineMessage, EnvName, FlowStep, LoginMode, PageResult, RouteInfo, TestType } from './types';
+import type { BoxLevel, EngineMessage, EnvName, FlowStep, LoginMode, PageResult, RouteInfo, SubType, TestType } from './types';
 
 export interface RecentProject {
   root: string;
@@ -54,6 +54,16 @@ export interface RunRequest {
   lowLogins?: Partial<Record<EnvName, RunLogin>>;
   /** Change-impact: branch to compare with */
   baseBranch?: string;
+  /** Penetration test: how much the test knows (default grey with a login, black without) */
+  boxLevel?: BoxLevel;
+  /** Penetration test: what to target (default web + API) */
+  subTypes?: SubType[];
+  /** Penetration test: allow API write checks (Local/Dev only) */
+  apiWrites?: boolean;
+  /** "LIVE PENTEST" for the penetration test on Live */
+  confirmLivePentest?: string;
+  /** "YES" for the API write checks */
+  confirmPentestWrites?: string;
 }
 
 /** Engine messages plus what the main process adds around a run. */

@@ -28,10 +28,11 @@ export class RunManager {
     if (this.engine) return { ok: false, error: 'A run is already in progress' };
     // Safety rules 3 and 4, checked again here whatever the window sent
     if (req.envs.includes('live') && req.confirmLive !== 'LIVE') return { ok: false, error: 'Type LIVE to run against the Live site' };
+    if (req.envs.includes('live') && req.types.includes('pentest') && req.confirmLivePentest !== 'LIVE PENTEST') return { ok: false, error: 'Type LIVE PENTEST to pentest the Live site' };
     let plan;
     const info = inspectProject(req.root);
     try {
-      plan = buildPlan(info, { envs: req.envs, types: req.types, logins: req.logins, headless: true, baseBranch: req.baseBranch || undefined, confirmCrud: req.confirmCrud, confirmLiveSecurity: req.confirmLiveSecurity, lowLogins: req.lowLogins });
+      plan = buildPlan(info, { envs: req.envs, types: req.types, logins: req.logins, headless: true, baseBranch: req.baseBranch || undefined, confirmCrud: req.confirmCrud, confirmLiveSecurity: req.confirmLiveSecurity, lowLogins: req.lowLogins, boxLevel: req.boxLevel, subTypes: req.subTypes, apiWrites: req.apiWrites, confirmLivePentest: req.confirmLivePentest, confirmPentestWrites: req.confirmPentestWrites });
     } catch (e) {
       return { ok: false, error: (e as Error).message };
     }
