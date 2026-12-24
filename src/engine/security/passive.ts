@@ -38,7 +38,13 @@ const SESSION_COOKIE = /sess|sid$|^sid|token|jwt|auth|login/i;
 export const survey = async (context: BrowserContext, pages: PlannedPage[], mo: MonitorOptions, r: Readiness, loginPath: string): Promise<Survey> => {
   const out: Survey = { pages: [], apis: new Map() };
   const queue = pages.filter((p) => p.url && !p.skip && !LOGOUT_PATH.test(new URL(p.url).pathname));
-  const work = async (p: PlannedPage) => {
+  // Collect by input index, not completion order: the 3-at-a-time Promise.all
+  // finishes pages in an arbitrary order, and aggregated findings take their URL
+  // from the first surveyed page (checkHeaders, CSP grade, version banners). A
+  // nondeterministic order flips that URL — and so the ledger key — between two
+  // identical runs, making an unchanged finding look "fixed". Fixed order keeps it stable.
+  const collected: (SurveyPage | undefined)[] = new Array(queue.length);
+  const work = async (p: PlannedPage, index: number) => {
     const page = await context.newPage();
     try {
       const monitor = new PageMonitor(page, mo);
@@ -62,7 +68,7 @@ export const survey = async (context: BrowserContext, pages: PlannedPage[], mo: 
         storage: Object.entries(localStorage),
       }));
       const origin = new URL(p.url!).origin;
-      out.pages.push({
+      collected[index] = {
         route: p.route,
         url: p.url!,
         finalUrl: page.url(),
@@ -80,12 +86,14 @@ export const survey = async (context: BrowserContext, pages: PlannedPage[], mo: 
           }
         }),
         storageTokens: seen.storage.filter(([k, v]) => TOKEN_NAME.test(k) && String(v).length >= 8).map(([name, value]) => ({ name, value: String(value) })),
-      });
+      };
     } finally {
       await page.close().catch(() => {});
     }
   };
-  for (let i = 0; i < queue.length; i += 3) await Promise.all(queue.slice(i, i + 3).map(work));
+  for (let i = 0; i < queue.length; i += 3) await Promise.all(queue.slice(i, i + 3).map((p, j) => work(p, i + j)));
+  // Input order, skipping pages that could not be opened (they left their slot empty)
+  out.pages = collected.filter((p): p is SurveyPage => p !== undefined);
   return out;
 };
 
