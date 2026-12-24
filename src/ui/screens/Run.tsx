@@ -76,6 +76,18 @@ export default function Run({ project, run, dispatch, onResults, onSetup }: Prop
   const apiWrites = pentestChosen && writes && !writesBlocked;
   const canStart = (!pentestChosen || subTypes.length > 0) && (!liveChosen || !pentestChosen || livePentest === 'LIVE PENTEST') && (!apiWrites || writesYes === 'YES') && envs.length > 0 && chosen.length > 0 && (!liveChosen || live === 'LIVE') && (!liveChosen || !securityChosen || liveSecurity === 'LIVE SECURITY') && (!crudChosen || crudYes === 'YES') && !missingCreds && !noBrowser;
 
+  // A typed YES does not outlive the toggle it confirmed
+  useEffect(() => {
+    if (!apiWrites) setWritesYes('');
+  }, [apiWrites]);
+  // Black box is anonymous, so a pentest asks for the second login only on grey and white
+  const lowForPentest = pentestChosen && box !== 'black';
+  const loginNote = (env: EnvName) => {
+    if (box === 'black') return 'no login';
+    const second = lowForPentest && low[env]?.username && low[env]?.password ? ' + second user' : '';
+    return `${{ browser: 'browser login', credentials: 'typed login', skip: 'no login' }[login(env).mode]}${second}`;
+  };
+
   const start = async () => {
     setError('');
     const req = { root: project.root, envs, types: chosen, logins: Object.fromEntries(envs.map((e) => [e, login(e)])), confirmLive: live, confirmCrud: crudYes, baseBranch: baseBranch.trim(), confirmLiveSecurity: liveSecurity, lowLogins: Object.fromEntries(Object.entries(low).filter(([, v]) => v?.username && v.password).map(([k, v]) => [k, { mode: 'credentials' as const, ...v }])), boxLevel: boxChoice, subTypes, apiWrites, confirmLivePentest: livePentest, confirmPentestWrites: writesYes };
@@ -195,10 +207,14 @@ export default function Run({ project, run, dispatch, onResults, onSetup }: Prop
         </div>
       )}
 
-      {securityChosen && (
+      {(securityChosen || lowForPentest) && (
         <div className="card">
-          <h2>Security scan</h2>
-          <p className="muted small">Only scan sites you own or have permission to test. On Local and Dev the scan also saves test entries through simple forms and tries wrong passwords on a made-up account. On Test and Live it only reads, spaced out, and stops if a firewall reacts.</p>
+          <h2>{securityChosen ? 'Security scan' : 'Second login'}</h2>
+          <p className="muted small">
+            {securityChosen
+              ? 'Only scan sites you own or have permission to test. On Local and Dev the scan also saves test entries through simple forms and tries wrong passwords on a made-up account. On Test and Live it only reads, spaced out, and stops if a firewall reacts.'
+              : 'A user with fewer permissions lets the penetration test check whether it can reach what only the main login should.'}
+          </p>
           {envs.map((env) => (
             <div className="env-login" key={env}>
               <strong>{ENV_LABEL[env]}</strong>
@@ -262,6 +278,8 @@ export default function Run({ project, run, dispatch, onResults, onSetup }: Prop
           </div>
           <Notice kind="info">
             <strong>Scope:</strong> {envs.map((e) => `${ENV_LABEL[e]} (${project.urls[e]!.url})`).join(', ') || 'no environment chosen'} · {box ? `${box} box` : 'grey box with a login, black box without'} · {subTypes.map((s) => SUB_TYPES.find(([x]) => x === s)![1]).join(' + ') || 'no target'} · API writes {apiWrites ? 'on' : 'off'}. Only these sites&apos; own domains are tested.
+            <div>Logins: {envs.map((e) => `${ENV_LABEL[e]}: ${loginNote(e)}`).join(', ') || 'none'}</div>
+            <div>Off limits (blocked endpoints): {project.config.blockedEndpoints?.join(', ') || 'none'}</div>
           </Notice>
         </div>
       )}

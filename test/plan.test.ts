@@ -1,7 +1,8 @@
 import path from 'path';
 import { describe, expect, it } from 'vitest';
+import { needsLowLogin } from '../src/engine/runner';
 import { buildPlan, inspectProject, planPage } from '../src/planner/plan';
-import { IMPLEMENTED_TYPES, type RouteInfo } from '../src/shared/types';
+import { IMPLEMENTED_TYPES, type RouteInfo, type RunJob } from '../src/shared/types';
 
 const route = (p: string, params: string[]): RouteInfo => ({ path: p, params, source: 'router' });
 
@@ -68,6 +69,15 @@ describe('pentest planning', () => {
     const job = plan.jobs.find((j) => j.type === 'pentest')!;
     expect(job.subTypes).toEqual(['api']);
     expect(job.boxLevel).toBe('white');
+  });
+
+  it('logs in the second user for security and grey/white pentests, never for black box', () => {
+    const job = (type: RunJob['type'], boxLevel?: RunJob['boxLevel']) => ({ type, boxLevel }) as RunJob;
+    expect(needsLowLogin([job('pentest', 'grey')])).toBe(true);
+    expect(needsLowLogin([job('pentest', 'white')])).toBe(true);
+    expect(needsLowLogin([job('pentest', 'black')])).toBe(false);
+    expect(needsLowLogin([job('smoke'), job('security')])).toBe(true);
+    expect(needsLowLogin([job('smoke')])).toBe(false);
   });
 
   it('refuses pentest on live without LIVE PENTEST', () => {

@@ -64,7 +64,7 @@ const run = async (root: string) => {
   // Penetration test options; unset means the planner's defaults
   const boxLevel = flag('box-level') as BoxLevel | undefined;
   const subTypes = flag('sub-types')?.split(',') as SubType[] | undefined;
-  const apiWrites = has('api-writes');
+  const apiWrites = has('api-writes') && types.includes('pentest');
   if (boxLevel && !['black', 'grey', 'white'].includes(boxLevel)) throw new Error(`Unknown box level "${boxLevel}"`);
   for (const s of subTypes ?? []) if (s !== 'web' && s !== 'api') throw new Error(`Unknown sub-type "${s}"`);
 

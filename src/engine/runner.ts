@@ -26,6 +26,9 @@ const pathKey = (url: string) => {
   return u.pathname.replace(/\/+$/, '').toLowerCase() || '/';
 };
 
+/** Role checks need a second user: the security scan, and grey/white box pentests (black box is anonymous). */
+export const needsLowLogin = (jobs: RunJob[]) => jobs.some((j) => j.type === 'security' || (j.type === 'pentest' && j.boxLevel !== 'black'));
+
 /** Runs every job in the plan; environments in order, Smoke first within each. */
 export class Runner {
   private cancelled = false;
@@ -85,11 +88,11 @@ export class Runner {
       });
       await applySessionStorage(context, new URL(baseUrl).origin, state.sessionStorage);
 
-      // The security scan's role checks use a second, low-permission login
+      // Role checks use a second, low-permission login
       let lowContext: BrowserContext | null = null;
       const lowPlan = this.plan.lowLogins[env];
       let lowState: LoginState | null = null;
-      if (lowPlan && jobs.some((j) => j.type === 'security')) {
+      if (lowPlan && needsLowLogin(jobs)) {
         this.emit({ kind: 'log', text: `${env}: second login (low permission)` });
         lowState = await login(lowPlan, baseUrl, this.session!, `${env}-low`, launch);
         this.emit({ kind: 'log', text: `${env}: second login: ${lowState.detail}` });
