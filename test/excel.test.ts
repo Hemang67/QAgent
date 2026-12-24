@@ -117,6 +117,26 @@ describe('the in-app Results reader (readSheet)', () => {
     expect(view.findings.every((f) => ['Critical', 'High', 'Medium', 'Low'].includes(f.severity))).toBe(true);
   });
 
+  it('still reads a legacy security sheet written before the CVSS column (Severity | Check | …)', async () => {
+    // A released version (v0.1.x, no CVSS column b27d505) wrote this layout. After an update,
+    // the reader must still surface those past findings, not silently drop them.
+    const out = path.join(dir, 'sec-legacy.xlsx');
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Security — dev');
+    ws.getCell('A1').value = 'Security — dev';
+    ws.getCell('A2').value = 'Read-only scan';
+    const cells = (row: number, vals: string[]) => vals.forEach((v, i) => (ws.getRow(row).getCell(i + 1).value = v));
+    cells(8, ['Severity', 'Check', 'URL or file', 'Evidence', 'How to fix']);
+    cells(9, ['High', 'Secrets in code', 'src/a.js:1', 'A token is hard-coded', 'Rotate it']);
+    cells(10, ['Low', 'Security headers', 'https://app.example.com/', 'CSP is missing', 'Send a CSP']);
+    await wb.xlsx.writeFile(out);
+    const view = (await readSheet(out, 'Security — dev'))!;
+    expect(view.findings).toHaveLength(2);
+    const secret = view.findings.find((f) => f.check === 'Secrets in code')!;
+    expect(secret).toMatchObject({ severity: 'High', check: 'Secrets in code', url: 'src/a.js:1', evidence: 'A token is hard-coded', fix: 'Rotate it' });
+    expect(view.findings.every((f) => ['Critical', 'High', 'Medium', 'Low'].includes(f.severity))).toBe(true);
+  });
+
   it('parses the pentest findings-by-phase sheet and never renders summary/scope rows as findings', async () => {
     const out = path.join(dir, 'pentest-read.xlsx');
     const open = { severity: 'High' as const, check: 'API missing authentication', url: 'https://app.example.com/api/orders', evidence: 'Returned data without a token', fix: 'Require a session', phase: 'exploitation' as const, reproduction: 'GET /api/orders without a token' };

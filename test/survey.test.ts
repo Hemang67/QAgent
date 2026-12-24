@@ -6,8 +6,10 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../src/engine/monitor', () => ({
   PageMonitor: class {
     async attach() {}
-    isApi() {
-      return false;
+    isApi(q: any) {
+      // URL-based so the API-collection test below can emit API requests; the
+      // page-order tests use non-/api/ paths and emit no requests, so they see none.
+      return /\/api\//.test(q?.url?.() ?? '');
     }
   },
 }));
@@ -44,6 +46,35 @@ const contextWith = (delayByPath: Record<string, number>) =>
     },
   }) as any;
 
+/**
+ * Like contextWith, but each page emits its own API GET request(s) after load, so the
+ * completion order of the batch decides the order requests arrive — the condition that
+ * used to make survey().apis (and thus the CORS finding key) nondeterministic.
+ */
+const contextWithApis = (delayByPath: Record<string, number>, apiByPath: Record<string, string[]>) =>
+  ({
+    newPage: async () => {
+      let current = '';
+      let onRequest: ((q: any) => void) | null = null;
+      return {
+        on: (evt: string, h: (q: any) => void) => {
+          if (evt === 'request') onRequest = h;
+        },
+        goto: async (url: string) => {
+          current = url;
+          const path = new URL(url).pathname;
+          await new Promise((res) => setTimeout(res, delayByPath[path] ?? 0));
+          for (const api of apiByPath[path] ?? []) onRequest?.({ method: () => 'GET', url: () => api, headers: () => ({}) });
+          return { status: () => 200, headers: () => ({}) };
+        },
+        url: () => current,
+        locator: () => ({}),
+        evaluate: async () => ({ scripts: [], resources: [], text: '', links: [], storage: [] }),
+        close: async () => {},
+      };
+    },
+  }) as any;
+
 const pages = ['/a', '/b', '/c'].map((route) => ({ route, url: BASE + route }));
 const r = { readyTimeoutMs: 1000 } as any;
 
@@ -66,5 +97,14 @@ describe('survey determinism', () => {
     const reverse = keys(await runSurvey({ '/a': 40, '/b': 20, '/c': 0 }));
     expect(forward.length).toBeGreaterThan(0);
     expect(reverse).toEqual(forward);
+  });
+
+  it('collects API calls in page (input) order whatever order the pages finish in', async () => {
+    const apiByPath = { '/a': [`${BASE}/api/a`], '/b': [`${BASE}/api/b`], '/c': [`${BASE}/api/c`] };
+    const run = (delayByPath: Record<string, number>) => survey(contextWithApis(delayByPath, apiByPath), pages as any, {} as any, r, '/login');
+    const forward = await run({ '/a': 0, '/b': 20, '/c': 40 });
+    const reverse = await run({ '/a': 40, '/b': 20, '/c': 0 });
+    expect([...forward.apis.keys()]).toEqual([`${BASE}/api/a`, `${BASE}/api/b`, `${BASE}/api/c`]);
+    expect([...reverse.apis.keys()]).toEqual([...forward.apis.keys()]);
   });
 });

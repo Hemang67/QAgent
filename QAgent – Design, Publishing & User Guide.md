@@ -182,6 +182,7 @@ Grey is the default when a login is configured; black when login is skipped.
 
 - **Schema/GraphQL discovery is narrow.** Introspection is tried only against GraphQL endpoints the app actually called with a GET and the two fixed paths `/graphql` and `/api/graphql`. A GraphQL endpoint served only at a custom, POST-only path is not auto-discovered, because the page survey records GET calls only.
 - **BOLA on bearer-token apps.** Broken object-level authorization needs a proven second session. When the app authenticates with a bearer token in storage (not a cookie the tester's client carries), and that second session cannot be shown to open the app's own data, BOLA is reported `unverified` rather than guessed either way.
+- **Retest "fixed" means "not seen this run".** A finding is marked *fixed* when the check that found it runs again and no longer reports it. A check that runs but cannot actually test anything that run — for example it observes no API calls, or every probe is blocked or fails — reports nothing, so it can mark a prior finding *fixed* even though it was not truly re-verified; the still-present problem reappears the moment the check can test again. Treat *fixed* as "not seen in this run" and confirm important fixes yourself. (A finding whose check did not run at all this run is kept *open*, never retired.)
 
 ## Safety rules
 

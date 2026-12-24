@@ -44,6 +44,11 @@ export const survey = async (context: BrowserContext, pages: PlannedPage[], mo: 
   // nondeterministic order flips that URL — and so the ledger key — between two
   // identical runs, making an unchanged finding look "fixed". Fixed order keeps it stable.
   const collected: (SurveyPage | undefined)[] = new Array(queue.length);
+  // API calls are collected per page for the same reason as pages: checkCors keys its
+  // finding off the first reflecting URL in out.apis, so a cross-page (completion-order)
+  // insertion order would flip that URL — and the ledger key — between two identical runs.
+  // Merging per-page maps in input order below keeps out.apis deterministic.
+  const collectedApis: Map<string, Record<string, string>>[] = queue.map(() => new Map());
   const work = async (p: PlannedPage, index: number) => {
     const page = await context.newPage();
     try {
@@ -51,9 +56,9 @@ export const survey = async (context: BrowserContext, pages: PlannedPage[], mo: 
       await monitor.attach();
       page.on('dialog', (d) => d.dismiss().catch(() => {}));
       page.on('request', (q) => {
-        if (q.method() === 'GET' && monitor.isApi(q) && !BUILD_ASSET.test(new URL(q.url()).pathname) && out.apis.size < 200) {
+        if (q.method() === 'GET' && monitor.isApi(q) && !BUILD_ASSET.test(new URL(q.url()).pathname)) {
           const auth = q.headers().authorization;
-          out.apis.set(q.url(), auth ? { authorization: auth } : {});
+          collectedApis[index].set(q.url(), auth ? { authorization: auth } : {});
         }
       });
       const res = await page.goto(p.url!, { waitUntil: 'domcontentloaded', timeout: r.readyTimeoutMs }).catch(() => null);
@@ -94,6 +99,14 @@ export const survey = async (context: BrowserContext, pages: PlannedPage[], mo: 
   for (let i = 0; i < queue.length; i += 3) await Promise.all(queue.slice(i, i + 3).map((p, j) => work(p, i + j)));
   // Input order, skipping pages that could not be opened (they left their slot empty)
   out.pages = collected.filter((p): p is SurveyPage => p !== undefined);
+  // Merge API calls in page (input) order, first occurrence wins, capped at 200 — deterministic
+  for (const pageApis of collectedApis) {
+    for (const [url, headers] of pageApis) {
+      if (out.apis.size >= 200) break;
+      if (!out.apis.has(url)) out.apis.set(url, headers);
+    }
+    if (out.apis.size >= 200) break;
+  }
   return out;
 };
 

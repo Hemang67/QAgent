@@ -64,6 +64,8 @@ const PHASE_LABELS = ['Recon', 'Vuln analysis', 'Exploitation', 'Post-exploitati
  * The layout differs by test type, so parsing is driven by the table header rows:
  *  - the page table ("Page" | "Heading / tab" | …)
  *  - the security-scan findings table ("Severity" | "CVSS 3.1" | "Check" | "URL" | "Evidence" | "How to fix")
+ *  - a legacy security-scan table from before the CVSS column ("Severity" | "Check" | "URL or file" | "Evidence" | "How to fix"),
+ *    so a workbook written by a released version still shows its past findings after the app updates
  *  - the penetration-test findings-by-phase table ("Phase" | "Severity" | "CVSS 3.1" | "Check" | "URL" | "Evidence" | "Reproduction" | "How to fix" | "Retest")
  * Rows that are not valid body rows of the current table (titles, the executive-summary
  * and retest-summary tables, scope/recon lines) are ignored, so they never become findings.
@@ -74,7 +76,7 @@ export const readSheet = async (file: string, name: string): Promise<SheetView |
   if (!ws) return null;
   const rows: SheetRow[] = [];
   const findings: FindingRow[] = [];
-  let mode: 'none' | 'pages' | 'security' | 'pentest' = 'none';
+  let mode: 'none' | 'pages' | 'security' | 'security-legacy' | 'pentest' = 'none';
   ws.eachRow((r, i) => {
     if (i <= 2) return; // title and subtitle bands
     const c1 = cellText(r.getCell(1).value);
@@ -82,6 +84,7 @@ export const readSheet = async (file: string, name: string): Promise<SheetView |
     // A recognised table header row switches which table we are reading
     if (c1 === 'Page' && c2 === 'Heading / tab') return void (mode = 'pages');
     if (c1 === 'Severity' && c2 === 'CVSS 3.1') return void (mode = 'security');
+    if (c1 === 'Severity' && c2 === 'Check') return void (mode = 'security-legacy');
     if (c1 === 'Phase' && c2 === 'Severity') return void (mode = 'pentest');
     if (mode === 'pages') {
       const result = cellText(r.getCell(4).value) as PageResult;
@@ -101,6 +104,10 @@ export const readSheet = async (file: string, name: string): Promise<SheetView |
     } else if (mode === 'security') {
       if (!SEVERITIES.includes(c1)) return;
       findings.push({ severity: c1, cvss: c2, check: cellText(r.getCell(3).value), url: cellText(r.getCell(4).value), evidence: cellText(r.getCell(5).value), fix: cellText(r.getCell(6).value) });
+    } else if (mode === 'security-legacy') {
+      // Pre-CVSS layout (v0.1.x): Severity | Check | URL or file | Evidence | How to fix — no CVSS column
+      if (!SEVERITIES.includes(c1)) return;
+      findings.push({ severity: c1, check: c2, url: cellText(r.getCell(3).value), evidence: cellText(r.getCell(4).value), fix: cellText(r.getCell(5).value) });
     } else if (mode === 'pentest') {
       // Only a real findings-by-phase row (phase in col A, severity in col B): the
       // executive-summary and retest-summary tables put other text in these cells.
