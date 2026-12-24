@@ -22,6 +22,7 @@ const api: QAgentApi = {
   pathForFile: (file) => webUtils.getPathForFile(file),
   openProject: invoke('openProject') as QAgentApi['openProject'],
   removeProject: invoke('removeProject') as QAgentApi['removeProject'],
+  deleteProjectData: invoke('deleteProjectData') as QAgentApi['deleteProjectData'],
   validateConfig: invoke('validateConfig') as QAgentApi['validateConfig'],
   saveConfig: invoke('saveConfig') as QAgentApi['saveConfig'],
   startRun: invoke('startRun') as QAgentApi['startRun'],

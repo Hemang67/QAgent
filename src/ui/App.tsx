@@ -73,6 +73,17 @@ export default function App() {
     if (project) setProject(await api.openProject(project.root));
   }, [project]);
 
+  // A removed project must not linger as the open one: clear it and fall back to the list.
+  const onRemoved = useCallback(
+    (root: string) => {
+      if (project?.root === root) {
+        setProject(null);
+        setScreen('projects');
+      }
+    },
+    [project],
+  );
+
   const pick = useCallback(async () => {
     const root = await api.pickProject();
     if (root) await open(root);
@@ -148,7 +159,7 @@ export default function App() {
             <Notice kind="error">{error}</Notice>
           </div>
         )}
-        {screen === 'projects' && <Projects onOpen={open} onPick={pick} current={project?.root ?? null} />}
+        {screen === 'projects' && <Projects onOpen={open} onPick={pick} current={project?.root ?? null} onRemoved={onRemoved} />}
         {screen === 'app-settings' && <AppSettings onTour={() => setTour(true)} showAbout={showAbout} onAboutShown={() => setShowAbout(false)} />}
         {project && screen === 'setup' && <Setup project={project} onSaved={async () => (await reload(), setScreen('run'))} />}
         {project && screen === 'run' && <Run project={project} run={run} dispatch={dispatch} onResults={showResults} onSetup={() => setScreen('settings')} />}

@@ -20,6 +20,7 @@ import { recordSources } from '../planner/record-sources';
 import { installReminder, reminderStatus } from '../planner/reminder';
 import { readTestData } from '../shared/config';
 import { forgetProject, getSettings, listProjects, rememberProject, saveSettings } from './store';
+import { deleteProjectData } from './project-data';
 
 const RELEASES_URL = 'https://github.com/Hemang67/QAgent/releases';
 
@@ -131,6 +132,11 @@ const registerIpc = () => {
     return view;
   });
   handle('removeProject', (root: string) => forgetProject(root));
+  handle('deleteProjectData', (root: string) => {
+    const error = deleteProjectData(root);
+    forgetProject(root);
+    return error;
+  });
   handle('validateConfig', (config: unknown) => validateConfig(config));
   handle('saveConfig', (root: string, config: QAgentConfig, gitignore?: boolean) => saveProjectConfig(root, config, gitignore));
   handle('startRun', (req: RunRequest) => runs.start(req));

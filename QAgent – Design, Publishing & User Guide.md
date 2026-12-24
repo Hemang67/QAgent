@@ -505,7 +505,7 @@ QAgent checks GitHub Releases when it starts and every few hours. When a new ver
 
 | Where | What it does |
 | --- | --- |
-| Projects | Recent projects; open, remove from list, open a new folder |
+| Projects | Recent projects; open, open a new folder. **Remove** asks whether to take the project out of the list only (files untouched) or also delete QAgent's data from the folder (`.qagent.json`, the `.qagent/` folder and `qagent-results.xlsx`; code and git hooks are never touched). Removing the open project closes it. |
 | Run | Choose environments, test types and login; live progress per page; Cancel |
 | Results | Latest runs with summary tiles and failures first; click a failure to open its source file in your editor; Open in Excel |
 | Settings (project) | Edit `.qagent.json` as a form or raw JSON, validated; re-run setup |

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 — 2026-12-24
+
+- **Removing a project now clears it everywhere at once.** Removing the project that is currently open used to leave it showing in the sidebar — you could still run tests against it until you restarted QAgent. It now closes immediately.
+- **Remove can also delete QAgent's data.** The **Remove** button asks whether to take the project out of the list only (every file left in place, as before) or to also delete QAgent's own data from the folder — `.qagent.json`, the `.qagent/` folder (test data, visual baselines, cached results) and `qagent-results.xlsx`. Your code and git hooks are never touched, and the choice is confirmed before anything is deleted.
+
 ## 0.3.0 — 2026-12-24
 
 - **New test type: Penetration test.** It runs the security checks as a structured engagement — recon, vulnerability analysis, exploitation and post-exploitation phases — at a **box level** you choose: black (anonymous, outside view), grey (a logged-in user) or white (adds your project's own routes). You can scope it to the **web app, the API, or both**. Like the security scan it writes only on Local and Dev (the Stored XSS check saves a marker through a form); on Test and Live it is read-only.

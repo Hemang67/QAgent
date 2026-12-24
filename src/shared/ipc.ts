@@ -173,6 +173,8 @@ export interface QAgentApi {
   pathForFile(file: File): string;
   openProject(root: string): Promise<ProjectView>;
   removeProject(root: string): Promise<void>;
+  /** Removes the project from the list and deletes QAgent's data (config, .qagent/, results workbook) from its folder. Returns '' on success, or a message naming what could not be removed. */
+  deleteProjectData(root: string): Promise<string>;
   validateConfig(config: unknown): Promise<ValidationResult>;
   saveConfig(root: string, config: QAgentConfig, addGitignore?: boolean): Promise<ValidationResult>;
   startRun(req: RunRequest): Promise<{ ok: boolean; error?: string }>;
