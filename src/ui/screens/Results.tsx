@@ -126,8 +126,13 @@ export default function Results({ project, sheet, onSheet }: { project: ProjectV
                   <tr key={i}>
                     <td>
                       <span className={`res ${f.severity === 'Low' ? 'skipped' : 'failed'}`}>{f.severity}</span>
+                      {f.cvss && <div className="details mono">{f.cvss.split('\n')[0]}</div>}
                     </td>
-                    <td>{f.check}</td>
+                    <td>
+                      {f.check}
+                      {f.phase && <span className="tag">{f.phase}</span>}
+                      {f.retest && <span className="tag">{f.retest}</span>}
+                    </td>
                     <td className="details">{f.url}</td>
                     <td>
                       <div>{f.evidence}</div>

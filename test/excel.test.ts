@@ -5,6 +5,7 @@ import ExcelJS from 'exceljs';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { JobResult, PageRecord } from '../src/engine/records';
 import { writeWorkbook } from '../src/engine/report/excel';
+import { readSheet } from '../src/main/results';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qagent-xlsx-'));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -92,5 +93,51 @@ describe('results workbook', () => {
 
   it('refuses a results file that is not .xlsx', async () => {
     await expect(writeWorkbook(path.join(dir, 'r.csv'), [], meta, () => {})).rejects.toThrow(/\.xlsx/);
+  });
+});
+
+describe('the in-app Results reader (readSheet)', () => {
+  it('maps the security findings columns (check/url/evidence/fix) and captures CVSS', async () => {
+    const out = path.join(dir, 'sec-read.xlsx');
+    const secJob: JobResult = {
+      ...job('security', [rec('/a', 'passed'), rec('/b', 'failed')], 'failed'),
+      findings: [
+        { severity: 'High', check: 'Secrets in code', url: 'src/a.js:1', evidence: 'A token is hard-coded in the bundle', fix: 'Rotate it and move it server-side' },
+        { severity: 'Low', check: 'Security headers', url: 'https://app.example.com/', evidence: 'Content-Security-Policy is missing', fix: 'Send a CSP header' },
+      ],
+    };
+    const sheets = await writeWorkbook(out, [secJob], meta, () => {});
+    const view = (await readSheet(out, sheets[0]))!;
+    expect(view).not.toBeNull();
+    expect(view.rows.map((r) => r.page).sort()).toEqual(['/a', '/b']);
+    const secret = view.findings.find((f) => f.check === 'Secrets in code')!;
+    expect(secret).toMatchObject({ severity: 'High', check: 'Secrets in code', url: 'src/a.js:1', evidence: 'A token is hard-coded in the bundle', fix: 'Rotate it and move it server-side' });
+    expect(secret.cvss).toMatch(/CVSS:3\.1\//);
+    expect(view.findings).toHaveLength(2);
+    expect(view.findings.every((f) => ['Critical', 'High', 'Medium', 'Low'].includes(f.severity))).toBe(true);
+  });
+
+  it('parses the pentest findings-by-phase sheet and never renders summary/scope rows as findings', async () => {
+    const out = path.join(dir, 'pentest-read.xlsx');
+    const open = { severity: 'High' as const, check: 'API missing authentication', url: 'https://app.example.com/api/orders', evidence: 'Returned data without a token', fix: 'Require a session', phase: 'exploitation' as const, reproduction: 'GET /api/orders without a token' };
+    const unphased = { severity: 'Low' as const, check: 'Security headers', url: 'https://app.example.com/', evidence: 'No CSP', fix: 'Add one' };
+    const gone = { severity: 'Medium' as const, check: 'GraphQL introspection', url: 'https://app.example.com/graphql', evidence: 'No longer present', fix: 'Disable it', phase: 'recon' as const };
+    const pentest: JobResult = {
+      ...job('pentest', [{ ...rec('Mass assignment', 'unverified'), kind: 'check' }], 'failed'),
+      scope: ['Base URL https://app.example.com'],
+      recon: { framework: 'react', pages: 4, apis: ['https://app.example.com/api/orders'], schemas: ['https://app.example.com/openapi.json'], boxLevel: 'grey' },
+      findings: [unphased, open],
+      retest: [{ finding: open, status: 'regressed' }, { finding: unphased, status: 'new' }, { finding: gone, status: 'fixed' }],
+    };
+    const sheets = await writeWorkbook(out, [pentest], meta, () => {});
+    const view = (await readSheet(out, sheets[0]))!;
+    // Exactly the three findings-by-phase rows; no scope line or executive-summary count row
+    expect(view.findings.map((f) => f.check).sort()).toEqual(['API missing authentication', 'GraphQL introspection', 'Security headers']);
+    expect(view.findings.every((f) => ['Critical', 'High', 'Medium', 'Low'].includes(f.severity))).toBe(true);
+    const api = view.findings.find((f) => f.check === 'API missing authentication')!;
+    expect(api).toMatchObject({ severity: 'High', url: 'https://app.example.com/api/orders', evidence: 'Returned data without a token', fix: 'Require a session', phase: 'Exploitation', retest: 'regressed' });
+    expect(api.cvss).toMatch(/CVSS:3\.1\//);
+    // A pentest sheet has no page table
+    expect(view.rows).toHaveLength(0);
   });
 });

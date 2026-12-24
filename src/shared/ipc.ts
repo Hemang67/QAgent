@@ -108,6 +108,11 @@ export interface FindingRow {
   url: string;
   evidence: string;
   fix: string;
+  /** CVSS 3.1 score + vector (security and pentest sheets) */
+  cvss?: string;
+  /** Penetration-test findings only: the phase label and retest status */
+  phase?: string;
+  retest?: string;
 }
 
 export interface SheetView {

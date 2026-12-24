@@ -54,39 +54,59 @@ export const readHistory = async (file: string): Promise<HistoryRow[]> => {
   return rows.reverse();
 };
 
-/** One run sheet: title, subtitle, notes line and the page table (rows start under the header on row 9). */
+const PAGE_RESULTS: PageResult[] = ['passed', 'failed', 'skipped', 'unverified'];
+const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
+// The phase labels the pentest sheet writes in its findings-by-phase column A
+const PHASE_LABELS = ['Recon', 'Vuln analysis', 'Exploitation', 'Post-exploitation'];
+
+/**
+ * One run sheet: title, subtitle, notes line, then whatever tables it carries.
+ * The layout differs by test type, so parsing is driven by the table header rows:
+ *  - the page table ("Page" | "Heading / tab" | …)
+ *  - the security-scan findings table ("Severity" | "CVSS 3.1" | "Check" | "URL" | "Evidence" | "How to fix")
+ *  - the penetration-test findings-by-phase table ("Phase" | "Severity" | "CVSS 3.1" | "Check" | "URL" | "Evidence" | "Reproduction" | "How to fix" | "Retest")
+ * Rows that are not valid body rows of the current table (titles, the executive-summary
+ * and retest-summary tables, scope/recon lines) are ignored, so they never become findings.
+ */
 export const readSheet = async (file: string, name: string): Promise<SheetView | null> => {
   const wb = await load(file);
   const ws = wb?.getWorksheet(name);
   if (!ws) return null;
   const rows: SheetRow[] = [];
   const findings: FindingRow[] = [];
-  let last = 9;
-  let section = 0;
+  let mode: 'none' | 'pages' | 'security' | 'pentest' = 'none';
   ws.eachRow((r, i) => {
-    if (i <= 9) return;
-    // A gap ends the page table; then come the findings' title and header rows
-    if (i > last + 1) section = 1;
-    last = i;
-    if (section) {
-      const severity = cellText(r.getCell(1).value);
-      if (['Critical', 'High', 'Medium', 'Low'].includes(severity)) findings.push({ severity, check: cellText(r.getCell(2).value), url: cellText(r.getCell(3).value), evidence: cellText(r.getCell(4).value), fix: cellText(r.getCell(5).value) });
-      return;
+    if (i <= 2) return; // title and subtitle bands
+    const c1 = cellText(r.getCell(1).value);
+    const c2 = cellText(r.getCell(2).value);
+    // A recognised table header row switches which table we are reading
+    if (c1 === 'Page' && c2 === 'Heading / tab') return void (mode = 'pages');
+    if (c1 === 'Severity' && c2 === 'CVSS 3.1') return void (mode = 'security');
+    if (c1 === 'Phase' && c2 === 'Severity') return void (mode = 'pentest');
+    if (mode === 'pages') {
+      const result = cellText(r.getCell(4).value) as PageResult;
+      if (!c1 || c1 === 'No rows' || !PAGE_RESULTS.includes(result)) return;
+      rows.push({
+        page: c1,
+        what: c2,
+        kind: cellText(r.getCell(3).value),
+        result,
+        reason: cellText(r.getCell(5).value),
+        details: cellText(r.getCell(6).value),
+        consoleErrors: num(r.getCell(7).value),
+        failedApi: num(r.getCell(8).value),
+        ms: num(r.getCell(9).value),
+        file: cellText(r.getCell(10).value),
+      });
+    } else if (mode === 'security') {
+      if (!SEVERITIES.includes(c1)) return;
+      findings.push({ severity: c1, cvss: c2, check: cellText(r.getCell(3).value), url: cellText(r.getCell(4).value), evidence: cellText(r.getCell(5).value), fix: cellText(r.getCell(6).value) });
+    } else if (mode === 'pentest') {
+      // Only a real findings-by-phase row (phase in col A, severity in col B): the
+      // executive-summary and retest-summary tables put other text in these cells.
+      if (!PHASE_LABELS.includes(c1) || !SEVERITIES.includes(c2)) return;
+      findings.push({ severity: c2, phase: c1, cvss: cellText(r.getCell(3).value), check: cellText(r.getCell(4).value), url: cellText(r.getCell(5).value), evidence: cellText(r.getCell(6).value), fix: cellText(r.getCell(8).value), retest: cellText(r.getCell(9).value) });
     }
-    const page = cellText(r.getCell(1).value);
-    if (!page || page === 'No rows') return;
-    rows.push({
-      page,
-      what: cellText(r.getCell(2).value),
-      kind: cellText(r.getCell(3).value),
-      result: cellText(r.getCell(4).value) as PageResult,
-      reason: cellText(r.getCell(5).value),
-      details: cellText(r.getCell(6).value),
-      consoleErrors: num(r.getCell(7).value),
-      failedApi: num(r.getCell(8).value),
-      ms: num(r.getCell(9).value),
-      file: cellText(r.getCell(10).value),
-    });
   });
   return {
     name,
