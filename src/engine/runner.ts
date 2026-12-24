@@ -265,11 +265,12 @@ export class Runner {
         onStart: (route) => this.emit({ kind: 'page-start', env: job.env, type: job.type, route }),
         onRow: (row) => this.record(job, result, row, total),
       };
-      const { findings, inventory, complete } = await runPentest(input);
+      const { findings, inventory, complete, ranChecks } = await runPentest(input);
       result.findings = findings; // this run's findings only; the ledger adds fixed ones to the retest
       result.recon = inventory;
-      // Only a complete run may mark findings that did not reappear as fixed
-      result.retest = complete ? compareAndSave(this.plan.projectRoot, job.env, findings) : [];
+      // Only a complete run compares against the ledger, and even then it retires a prior
+      // finding only when its check actually ran to a result this run (ranChecks).
+      result.retest = complete ? compareAndSave(this.plan.projectRoot, job.env, findings, ranChecks) : [];
       result.scope = [
         `Target: ${job.baseUrl}`,
         `Environment: ${ENV_LABEL[job.env]}`,
