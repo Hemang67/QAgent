@@ -30,8 +30,8 @@ Run `npm run build` (or `node scripts/build.mjs --no-ui`) before the e2e scripts
 These are product guarantees, enforced in more than one layer on purpose (UI, planner, engine):
 
 - Read-only by default: `engine/guard.ts` decides every browser request. Only CRUD (and flows with `allowWrites`, never on Live) may write. `blockedEndpoints` are blocked in every type.
-- Every active security request goes through `SafeClient` (`engine/security/client.ts`): own domain only, GET only, rate-limited, stops at the first firewall-like answer.
-- Stored XSS and the login rate-limit check run on Local and Dev only. CRUD never on Live. Live needs `LIVE`; the Live security scan needs `LIVE SECURITY`; CRUD needs `YES`.
+- Every active security request goes through `SafeClient` (`engine/security/client.ts`): own domain only, rate-limited, stops at the first firewall-like answer. GET by default; the pentest GraphQL-introspection probe and the Local/Dev API write checks (mass assignment, write authorization) use a narrow, gated non-GET through `SafeClient.send` (still own-domain, rate-limited, firewall-stop) — and writes are impossible on Test/Live (`envs` ceiling + the `apiWrites` toggle + the planner gate).
+- Stored XSS and the login rate-limit check run on Local and Dev only. CRUD never on Live. Live needs `LIVE`; the Live security scan needs `LIVE SECURITY`; the Live pentest needs `LIVE PENTEST`; CRUD and the pentest API writes need `YES`.
 - No credentials or tokens on disk: the login session lives in a temp folder deleted on exit; secret values in reports are masked (`mask()`).
 - A page that was not really checked is `unverified`, never `passed`.
 

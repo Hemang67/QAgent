@@ -16,3 +16,4 @@ fixtures/*/obj/
 fixtures/*/qagent-results.xlsx
 fixtures/*/.qagent/baselines/
 fixtures/*/.qagent/results/
+fixtures/*/.qagent/pentest-findings.*.json

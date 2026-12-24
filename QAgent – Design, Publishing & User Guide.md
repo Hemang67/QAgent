@@ -13,7 +13,7 @@ It grew out of the page-health suite built for OMS 2.0, but it is a new, separat
 **What success looks like:**
 
 - Download the installer from GitHub Releases, open a web project, and get a first Smoke run in under 5 minutes.
-- The same 11 test types, safety rules and Excel design on every project, with no code changes in the project itself.
+- The same 12 test types, safety rules and Excel design on every project, with no code changes in the project itself.
 - A developer building a feature runs Change-impact locally and sees only the pages they touched, before they push.
 
 Name: **QAgent** (QA + Agent).
@@ -26,7 +26,7 @@ Version 1 covers web apps only; Android, iOS, Flutter mobile and React Native ar
 
 - Work on any web project without editing the project's code.
 - Detect the framework, how to start it locally, the environment URLs and the pages, and ask only what cannot be detected.
-- Offer 11 test types on Local, Dev, Test and Live, with safety rules per environment.
+- Offer 12 test types on Local, Dev, Test and Live, with safety rules per environment.
 - Write results to one Excel workbook in the project root, in the design used by the OMS workbook, and show the latest results inside the app.
 - Ask for environment, test type and login on every run; store no credentials; log out when the run ends.
 - Install with one download per platform, and update automatically.
@@ -77,7 +77,7 @@ When the code names no source for a page, the run tries the first row of every l
 
 ## Test types
 
-QAgent offers 11 test types; only CRUD writes data, and CRUD never runs on Live.
+QAgent offers 12 test types. Only CRUD and the opt-in pentest API write checks write data, both on Local and Dev only; neither ever writes on Live.
 
 | # | Test type | What it checks | Local | Dev | Test | Live | Writes data | Setup needed |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -92,6 +92,7 @@ QAgent offers 11 test types; only CRUD writes data, and CRUD never runs on Live.
 | 9 | Responsive (mobile view) | Phone (390 px) and tablet (820 px) widths: cut-off content, sideways scrolling, overlapping elements | Yes | Yes | Yes | Yes | No | None |
 | 10 | Visual change check | Screenshot of each page compared with the last approved baseline; one baseline kept per page | Yes | Yes | Yes | Yes | No | First run saves the baseline |
 | 11 | Security scan | Passive checks everywhere; active checks full on Local and Dev, restricted on Test and Live (next section) | Yes | Yes | Yes | Yes | No (stored XSS on Local and Dev only) | A second, low-permission login for role checks |
+| 12 | Penetration test | The security checks and new API checks run as six phases at a black/grey/white box level, with a dedicated report sheet and a retest against the last run (section after Security scan) | Yes | Yes | Yes | Yes | No by default; optional API write checks on Local and Dev only, with `YES` typed | A second, low-permission login for grey/white box; `LIVE PENTEST` to run on Live |
 
 **How a page is judged.** A page passes when something rendered, no loader is still visible, no API call is in flight for 750 ms, and no error was recorded. Results are passed, failed, skipped (no permission by design, a logout page, or set to skip) or unverified (not really checked, e.g. login skipped, the session rejected, or an ID missing). Pass rate = passed ÷ (passed + failed + unverified).
 
@@ -131,6 +132,57 @@ The security scan runs on every environment, Live included; on Test and Live onl
 
 The scan reduces risk; it does not prove the app is secure. It covers common, known problems (roughly the OWASP Top 10 basics).
 
+## Penetration test
+
+The penetration test runs the same checks as the security scan, plus new API checks, as a structured engagement: the findings are grouped into **six phases**, the tester chooses a **box level**, and the run can be scoped to the **web app, the API, or both**. It stays as safe as the security scan — own domain only, rate-limited, firewall-stop, honest `unverified` for anything not really tested — and it never writes on Test or Live.
+
+**Phases.** Every check is tagged with the phase it belongs to, and the report groups findings by phase:
+
+| Phase | What happens | Examples |
+| --- | --- | --- |
+| Scoping | Target, environment, box level, sub-types, write toggle, login and blocked endpoints are recorded as the rules of engagement (and shown on the sheet) | — |
+| Recon | The attack surface is inventoried: framework, pages, API calls seen, Swagger/OpenAPI and GraphQL endpoints | Exposed files, information leaks, secrets in served code, GraphQL introspection |
+| Vulnerability analysis | Passive and read-only active checks on what the app shows and the APIs it calls | Security headers, cookies, TLS, tokens in storage, JWT, missing authentication, excessive data exposure, logged-out access |
+| Exploitation | Harmless, read-only proof attempts; the optional API write checks live here | Open redirect, reflected XSS, SQL/template injection signals, stored XSS, mass assignment, write authorization |
+| Post-exploitation | What a low-privileged user could reach | Role checks (IDOR), broken object-level authorization, login rate limit |
+| Reporting & retest | The dedicated sheet, and a comparison with the last run (new / open / fixed / regressed) | — |
+
+Non-goals are unchanged from the security scan: no network, host or infrastructure scanning, no privilege escalation, lateral movement or persistence, nothing that damages or exfiltrates data. "Exploitation" here means the same harmless proofs the security scan already does, plus the gated write checks below.
+
+**Box levels.** The box level decides what the test knows and which session it uses:
+
+| Box level | Knows | Session used | Checks that need it |
+| --- | --- | --- | --- |
+| Black | Nothing but the URL; a fresh anonymous browser, no login | Anonymous only | Recon and anything reachable without a session |
+| Grey | A normal user; the configured login and a second, low-permission login | Logged-in + low-permission | Adds logged-out access, role checks (IDOR), tokens in storage, JWT, broken object-level authorization |
+| White | As grey, and the inventory also counts the project's own known routes | Logged-in + low-permission | As grey, plus the project-file checks (vulnerable libraries, secrets in code) |
+
+Grey is the default when a login is configured; black when login is skipped.
+
+**New API checks** (beyond the security scan), from the API calls the app itself made during the run:
+
+| Check | Finds | How it stays safe |
+| --- | --- | --- |
+| Missing authentication | An API the app calls with a token that still returns data with no session at all | GET only |
+| Broken object-level authorization (BOLA) | A low-permission user reading another user's record by changing an ID in an API URL, where a visitor cannot read it and the server does not scope it by session | GET only; the second user's token is never captured, so on a bearer-token app without a proven second session it is `unverified`, never a finding |
+| Excessive data exposure | Responses that carry passwords, tokens, keys or full card/ID numbers | GET only; values masked in the report |
+| GraphQL introspection | A GraphQL endpoint that returns its whole schema to an introspection query | The one fixed, read-only query, which cannot change data (see below) |
+| Mass assignment *(write check)* | A server that binds a privileged field the client should not set (e.g. `isAdmin`, `role`) straight onto the stored record | Local and Dev only, with writes turned on; writes the original body back and reports anything it could not undo |
+| Write object-level authorization *(write check)* | A lower-privileged user modifying an object that is not theirs | Local and Dev only, with writes turned on; an additive marker only, never a delete; restores and reports |
+
+**The one write extension.** Every active request still goes through the same `SafeClient` (own domain, rate-limited, firewall-stop). It is GET by default; the penetration test adds exactly one non-GET path, `SafeClient.send`, used only by the GraphQL-introspection probe (a single fixed read-only query that cannot mutate) and by the two API write checks above. The write checks are impossible outside Local and Dev — the environment ceiling, the per-run write toggle, and the planner all gate them — and they are off unless the tester turns them on.
+
+**Confirmations.** A penetration test on Live needs `LIVE PENTEST` typed (stronger than the security scan's `LIVE SECURITY`). Turning on the API write checks needs `YES` typed, and they are refused on anything but Local and Dev.
+
+**Report.** The penetration test has its own sheet: the scope / rules of engagement, an executive summary by severity, the recon inventory, findings grouped by phase (with CVSS 3.1 scores and a reproduction note), and a retest summary. History is kept per environment in `.qagent/pentest-findings.<env>.json`; a finding that does not reappear in a later complete run is marked **fixed**, one that comes back after being fixed is **regressed**. The file holds no secrets or reproduction steps — only what is needed to recognise the same finding again.
+
+> This design **supersedes** the shelved "pentest is never allowed on Live" proposal (`docs/superpowers/specs/2026-11-26-pentest-live-block-design.md`). A pentest may run on Live with `LIVE PENTEST`, because the write checks are already impossible there and every other check is as read-only as the security scan's — a blanket Live block would have added a special case without adding safety.
+
+**v1 limitations:**
+
+- **Schema/GraphQL discovery is narrow.** Introspection is tried only against GraphQL endpoints the app actually called with a GET and the two fixed paths `/graphql` and `/api/graphql`. A GraphQL endpoint served only at a custom, POST-only path is not auto-discovered, because the page survey records GET calls only.
+- **BOLA on bearer-token apps.** Broken object-level authorization needs a proven second session. When the app authenticates with a bearer token in storage (not a cookie the tester's client carries), and that second session cannot be shown to open the app's own data, BOLA is reported `unverified` rather than guessed either way.
+
 ## Safety rules
 
 Every run is read-only unless the chosen test type is CRUD (or the active security checks on Local and Dev), and these rules cannot be turned off by project config.
@@ -138,7 +190,7 @@ Every run is read-only unless the chosen test type is CRUD (or the active securi
 1. **Read-only by default.** Every request other than GET, HEAD and OPTIONS is blocked in the browser before it reaches the server. Two exceptions let pages that read data with POST still work: GraphQL queries (never mutations or subscriptions) and calls the project lists in `readOnlyAllow` (e.g. `"POST /api/orders/search"`). Service workers are disabled so no request can go around the block.
 2. **Blocked side effects.** Endpoints that email, book carriers, charge payments or call third parties are blocked in every test type, CRUD included. QAgent suggests candidates by name (send, email, sms, notify, book, tender, ship, void, cancel, charge, pay, refund, invoice, label); the project's list lives in `.qagent.json`.
 3. **No CRUD on Live.** Not offered in the app, and refused by the planner and the engine if requested.
-4. **Live confirmation.** Typing `LIVE` starts any Live run; the security scan on Live needs `LIVE SECURITY`. Typing `YES` starts CRUD.
+4. **Live confirmation.** Typing `LIVE` starts any Live run; the security scan on Live needs `LIVE SECURITY`, and a penetration test on Live needs `LIVE PENTEST`. Typing `YES` starts CRUD, and also turns on the penetration test's API write checks (Local and Dev only).
 5. **Login every run.** Choose: log in yourself in a QAgent browser window (recommended), type a username and password (kept in memory only), or skip. Login happens before blocking starts, because login forms usually POST.
 6. **Nothing stored.** No credentials, tokens or session files are written to the project or to the app's settings. The session lives in a temporary folder deleted when the run ends, is cancelled, or QAgent closes; folders left by a crash are deleted on the next start. If the project sets a logout URL, QAgent also opens it to end the session on the server.
 7. **Own domain only.** Requests to other domains are allowed to load (fonts, CDNs) but never judged, scanned or crawled.
@@ -221,7 +273,7 @@ Setup takes about a minute; every later change is made on the **Settings** scree
 A run starts from the **Run** screen of an open project and ends with a new sheet in the workbook, the results shown in the app, and the session deleted.
 
 1. **Choose** one or more environments and one or more test types; Change-impact asks for the base branch (default `origin/development`, then `origin/main`).
-2. **Confirmations:** `LIVE` for Live, `LIVE SECURITY` for the security scan on Live, `YES` for CRUD. CRUD is not offered when Live is chosen.
+2. **Confirmations:** `LIVE` for Live, `LIVE SECURITY` for the security scan on Live, `LIVE PENTEST` for the penetration test on Live, `YES` for CRUD and for the pentest API write checks. CRUD is not offered when Live is chosen.
 3. **Login per environment:** a QAgent browser window opens on the login page and closes itself once the logged-in URL is reached, or you type a username and password in the app, or skip. Role checks ask for a second, low-permission login.
 4. **Local only:** if the app is not answering on its local URL, QAgent runs the start command and shows its output in a log pane, waits for it (up to 5 minutes), and stops it after the run.
 5. **Tests run** in a headless browser, 3 pages at a time by default. The Run screen shows live progress per page; failures link to the page's source file, which opens in your editor.
@@ -236,7 +288,7 @@ Results go to `qagent-results.xlsx` in the project root, in the same design as t
 
 | Sheet | Contents |
 | --- | --- |
-| Guide | Rebuilt on every run: what each sheet shows, result meanings, common reasons, the 11 test types, environments, safety rules, troubleshooting |
+| Guide | Rebuilt on every run: what each sheet shows, result meanings, common reasons, the 12 test types, environments, safety rules, troubleshooting |
 | Run History | One row per environment × test type: run time, environment, test type, result, passed, failed, skipped, unverified, pass rate, link to the sheet, run by (git user name), device (computer name), app account (logged-in user) |
 | `<Env> <Type> <MM-DD HH.MM>` | One per run, newest first: navy title band, subtitle with who ran it, 5 summary tiles with a live pass-rate formula, then an Excel table of every page and tab with failures first (page, heading/tab, result, reason, details, console errors, failed API calls, time, source file). Tab green when passed, red when failed, grey when unverified |
 | Security sections | On security-scan sheets: findings by severity with URL, evidence and fix |
